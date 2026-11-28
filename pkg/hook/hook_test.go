@@ -1,0 +1,293 @@
+package hook
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ardikabs/anydiff/pkg/config"
+	"github.com/ardikabs/anydiff/pkg/model"
+)
+
+func TestParseStageAndCLIHookFlag(t *testing.T) {
+	for _, s := range AllStages() {
+		parsed, ok := ParseStage(strings.ToUpper(string(s)))
+		if !ok || parsed != s {
+			t.Fatalf("ParseStage(%q) = (%q, %v)", s, parsed, ok)
+		}
+	}
+	if _, ok := ParseStage("pre_redact"); ok {
+		t.Fatal("pre_redact stage must never exist")
+	}
+
+	spec, err := ParseCLIHookFlag(`post_analyze=sh -c "cat >/dev/null && echo '{\"action\":\"continue\"}'"`)
+	if err != nil {
+		t.Fatalf("ParseCLIHookFlag: %v", err)
+	}
+	wantCmd := []string{"sh", "-c", `cat >/dev/null && echo '{"action":"continue"}'`}
+	if spec.Stage != StagePostAnalyze || !reflect.DeepEqual(spec.Command, wantCmd) {
+		t.Fatalf("unexpected CLIHookSpec: %+v", spec)
+	}
+
+	badFlags := []string{
+		"noequals",
+		"=cmd",
+		"post_analyze=",
+		"bogus_stage=echo hi",
+		`post_analyze=sh -c "unclosed`,
+		`post_analyze=echo trailing\`,
+	}
+	for _, raw := range badFlags {
+		if _, err := ParseCLIHookFlag(raw); err == nil {
+			t.Fatalf("expected error for invalid --hook %q", raw)
+		}
+	}
+}
+
+func TestExprHookCompilationAndEvaluation(t *testing.T) {
+	badCfg := map[string][]config.HookConfig{
+		string(StagePostAnalyze): {
+			{Name: "bad", Type: "expr", When: "data.digest === 1", OnError: "fail"},
+		},
+	}
+	if _, err := BuildRunner(badCfg, nil, false, nil); err == nil {
+		t.Fatal("expected eager compile failure for invalid expr syntax")
+	}
+
+	goodCfg := map[string][]config.HookConfig{
+		string(StagePostAnalyze): {
+			{
+				Name:    "unpinned-git",
+				Type:    "expr",
+				When:    `any(data.digest.changes.creations.fresh_modules, {.source startsWith "git::" && !(.source contains "?ref=")})`,
+				Action:  "continue",
+				OnError: "fail",
+				EmitAnomaly: &config.HookAnomalyConfig{
+					Code:           "UNPINNED_MODULE_SOURCE",
+					Severity:       model.SeverityHigh,
+					Summary:        "Fresh module uses an unpinned git source.",
+					Recommendation: "Pin ?ref= to an immutable tag or SHA.",
+				},
+				SetMeta: map[string]any{"unpinned_detected": true},
+			},
+		},
+	}
+
+	r, err := BuildRunner(goodCfg, nil, false, nil)
+	if err != nil {
+		t.Fatalf("BuildRunner: %v", err)
+	}
+	if !r.HasStage(StagePostAnalyze) || r.HasStage(StagePreClassify) {
+		t.Fatalf("unexpected HasStage flags")
+	}
+
+	d := model.NewTerraformDigest()
+	tc := model.TerraformChangesFromDigest(d)
+	tc.Creations.FreshModules = []model.FreshModule{
+		{ModuleAddress: "module.unpinned", Source: "git::https://example.com/mod.git"},
+	}
+
+	meta := map[string]any{}
+	outcome, err := r.RunStage(context.Background(), StagePostAnalyze, HookContext{Format: "json"}, PostAnalyzeData{Digest: d}, meta, nil)
+	if err != nil {
+		t.Fatalf("RunStage: %v", err)
+	}
+	if len(outcome.Anomalies) != 1 || outcome.Anomalies[0].Code != "UNPINNED_MODULE_SOURCE" || outcome.Anomalies[0].Severity != model.SeverityHigh {
+		t.Fatalf("expected UNPINNED_MODULE_SOURCE anomaly, got %+v", outcome.Anomalies)
+	}
+	if meta["unpinned_detected"] != true {
+		t.Fatalf("expected meta[unpinned_detected]=true, got %+v", meta)
+	}
+
+	// Pinned git source must not match.
+	tc.Creations.FreshModules[0].Source = "git::https://example.com/mod.git?ref=v1.2.3"
+	meta2 := map[string]any{}
+	outcome2, err := r.RunStage(context.Background(), StagePostAnalyze, HookContext{Format: "json"}, PostAnalyzeData{Digest: d}, meta2, nil)
+	if err != nil {
+		t.Fatalf("RunStage pinned: %v", err)
+	}
+	if len(outcome2.Anomalies) != 0 || len(meta2) != 0 {
+		t.Fatalf("expected no match for pinned module, got anoms=%+v meta=%+v", outcome2.Anomalies, meta2)
+	}
+}
+
+func TestExecHookEnableGateEmptyStdoutTimeoutAndOnError(t *testing.T) {
+	cfgHooks := map[string][]config.HookConfig{
+		string(StagePostAnalyze): {
+			{
+				Name:    "cfg-exec",
+				Type:    "exec",
+				Command: []string{"sh", "-c", `cat >/dev/null`},
+				Timeout: 2 * time.Second,
+				OnError: "fail",
+			},
+		},
+	}
+
+	var stderr bytes.Buffer
+	// Without enableConfigExec, config exec hook must be skipped with warning.
+	rDisabled, err := BuildRunner(cfgHooks, nil, false, &stderr)
+	if err != nil {
+		t.Fatalf("BuildRunner disabled: %v", err)
+	}
+	if rDisabled.HasStage(StagePostAnalyze) {
+		t.Fatal("expected config exec hook skipped when enableConfigExec=false")
+	}
+	if !strings.Contains(stderr.String(), "skipping config exec hook") {
+		t.Fatalf("expected stderr skip warning, got %q", stderr.String())
+	}
+
+	// With enableConfigExec=true, empty stdout on exit 0 -> continue.
+	stderr.Reset()
+	rEnabled, err := BuildRunner(cfgHooks, nil, true, &stderr)
+	if err != nil {
+		t.Fatalf("BuildRunner enabled: %v", err)
+	}
+	if !rEnabled.HasStage(StagePostAnalyze) {
+		t.Fatal("expected config exec hook registered when enableConfigExec=true")
+	}
+	if _, err := rEnabled.RunStage(context.Background(), StagePostAnalyze, HookContext{}, map[string]any{}, map[string]any{}, nil); err != nil {
+		t.Fatalf("expected empty stdout exit 0 to continue, got %v", err)
+	}
+
+	// Env, stderr forwarding, timeout, and on_error policies (fail, warn, ignore).
+	timeoutHooks := map[string][]config.HookConfig{
+		string(StagePreRender): {
+			{
+				Name:    "slow-warn",
+				Type:    "exec",
+				Command: []string{"sh", "-c", `echo "hook stderr log" >&2; sleep 1`},
+				Timeout: 60 * time.Millisecond,
+				OnError: "warn",
+			},
+			{
+				Name:    "fail-ignore",
+				Type:    "exec",
+				Command: []string{"sh", "-c", `exit 3`},
+				Timeout: 2 * time.Second,
+				OnError: "ignore",
+			},
+			{
+				Name:    "env-check",
+				Type:    "exec",
+				Command: []string{"sh", "-c", `cat >/dev/null; printf '{"action":"continue","meta":{"env_val":"%s"}}' "$MY_HOOK_VAR"`},
+				Timeout: 2 * time.Second,
+				OnError: "fail",
+				Env:     map[string]string{"MY_HOOK_VAR": "trusted-token"},
+			},
+		},
+	}
+
+	stderr.Reset()
+	rErrs, err := BuildRunner(timeoutHooks, nil, true, &stderr)
+	if err != nil {
+		t.Fatalf("BuildRunner timeout/errors: %v", err)
+	}
+	meta := map[string]any{}
+	if _, err := rErrs.RunStage(context.Background(), StagePreRender, HookContext{}, map[string]any{}, meta, nil); err != nil {
+		t.Fatalf("expected warn/ignore errors to continue to env-check hook, got %v", err)
+	}
+	if !strings.Contains(stderr.String(), "hook stderr log") || !strings.Contains(stderr.String(), "timed out") {
+		t.Fatalf("expected forwarded stderr and timeout warning, got %q", stderr.String())
+	}
+	if meta["env_val"] != "trusted-token" {
+		t.Fatalf("expected env_val propagated into meta, got %+v", meta)
+	}
+
+	// Timeout with on_error: fail must fail.
+	failHooks := map[string][]config.HookConfig{
+		string(StagePreRender): {
+			{
+				Name:    "slow-fail",
+				Type:    "exec",
+				Command: []string{"sh", "-c", `sleep 1`},
+				Timeout: 50 * time.Millisecond,
+				OnError: "fail",
+			},
+		},
+	}
+	rFail, _ := BuildRunner(failHooks, nil, true, &stderr)
+	if _, err := rFail.RunStage(context.Background(), StagePreRender, HookContext{}, map[string]any{}, map[string]any{}, nil); err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Fatalf("expected timeout failure, got %v", err)
+	}
+
+	// Sequential meta + data chaining + abort error.
+	rChain := NewRunner(&stderr)
+	rChain.Register(StagePostClassify, "first", "fail", func(_ context.Context, req *HookRequest) (*HookResponse, error) {
+		return &HookResponse{
+			Action: "continue",
+			Meta:   map[string]any{"step1": "done"},
+			Data:   map[string]any{"tag": "from-1"},
+		}, nil
+	})
+	rChain.Register(StagePostClassify, "second", "fail", func(_ context.Context, req *HookRequest) (*HookResponse, error) {
+		if req.Meta["step1"] != "done" {
+			t.Fatalf("expected step1 meta forwarded to second hook, got %+v", req.Meta)
+		}
+		var dataMap map[string]any
+		if ok, err := DecodeData(req.Data, &dataMap); err != nil || !ok || dataMap["tag"] != "from-1" {
+			t.Fatalf("expected chained data forwarded to second hook, got %+v err=%v", req.Data, err)
+		}
+		return &HookResponse{Action: "abort", Message: "blocked by policy"}, nil
+	})
+
+	_, err = rChain.RunStage(
+		context.Background(),
+		StagePostClassify,
+		HookContext{},
+		map[string]any{"tag": "init"},
+		map[string]any{},
+		func(_ any, raw any) (any, error) {
+			var m map[string]any
+			if _, err := DecodeData(raw, &m); err != nil {
+				return nil, err
+			}
+			return m, nil
+		},
+	)
+	var abortErr *AbortError
+	if err == nil || !isAbortError(err, &abortErr) || abortErr.Message != "blocked by policy" {
+		t.Fatalf("expected AbortError, got %v", err)
+	}
+	_ = json.Marshal // keep import used if needed
+}
+
+func TestBuildRunnerAdapterFiltering(t *testing.T) {
+	cfgHooks := map[string][]config.HookConfig{
+		string(StagePostAnalyze): {
+			{Name: "tf-only", Adapter: model.AdapterTerraform, Type: "expr", When: "true"},
+			{Name: "k8s-only", Adapter: model.AdapterKubernetes, Type: "expr", When: "true"},
+			{Name: "shared", Adapter: "", Type: "expr", When: "true"},
+		},
+	}
+
+	tfRunner, err := BuildRunnerForAdapter(model.AdapterTerraform, cfgHooks, nil, false, nil)
+	if err != nil {
+		t.Fatalf("BuildRunnerForAdapter tf: %v", err)
+	}
+	if len(tfRunner.stages[StagePostAnalyze]) != 2 ||
+		tfRunner.stages[StagePostAnalyze][0].name != "tf-only" ||
+		tfRunner.stages[StagePostAnalyze][1].name != "shared" {
+		t.Fatalf("unexpected tf hooks: %+v", tfRunner.stages[StagePostAnalyze])
+	}
+
+	repoRunner, err := BuildRunnerForAdapter(model.AdapterRepo, cfgHooks, nil, false, nil)
+	if err != nil {
+		t.Fatalf("BuildRunnerForAdapter repo: %v", err)
+	}
+	if len(repoRunner.stages[StagePostAnalyze]) != 1 || repoRunner.stages[StagePostAnalyze][0].name != "shared" {
+		t.Fatalf("unexpected repo hooks: %+v", repoRunner.stages[StagePostAnalyze])
+	}
+}
+
+func isAbortError(err error, target **AbortError) bool {
+	ae, ok := err.(*AbortError)
+	if ok {
+		*target = ae
+	}
+	return ok
+}

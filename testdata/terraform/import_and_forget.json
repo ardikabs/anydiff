@@ -1,0 +1,220 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.10.2",
+  "prior_state": {
+    "format_version": "1.0",
+    "terraform_version": "1.10.2",
+    "values": {
+      "root_module": {
+        "child_modules": [
+          {
+            "address": "module.legacy"
+          },
+          {
+            "address": "module.network"
+          }
+        ]
+      }
+    }
+  },
+  "resource_changes": [
+    {
+      "address": "module.legacy.aws_s3_bucket.archive",
+      "module_address": "module.legacy",
+      "mode": "managed",
+      "type": "aws_s3_bucket",
+      "name": "archive",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": ["no-op"],
+        "importing": {
+          "id": "corp-legacy-archive"
+        },
+        "before": {
+          "bucket": "corp-legacy-archive"
+        },
+        "after": {
+          "bucket": "corp-legacy-archive"
+        }
+      }
+    },
+    {
+      "address": "module.legacy.aws_security_group.imported_sg",
+      "module_address": "module.legacy",
+      "mode": "managed",
+      "type": "aws_security_group",
+      "name": "imported_sg",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": ["update"],
+        "importing": {
+          "id": "sg-0123456789abcdef0"
+        },
+        "before": {
+          "name": "legacy-sg",
+          "description": "old desc"
+        },
+        "after": {
+          "name": "legacy-sg",
+          "description": "managed by terraform"
+        }
+      }
+    },
+    {
+      "address": "module.legacy.aws_db_instance.imported_replace",
+      "module_address": "module.legacy",
+      "mode": "managed",
+      "type": "aws_db_instance",
+      "name": "imported_replace",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "action_reason": "replace_because_cannot_update",
+      "change": {
+        "actions": ["delete", "create"],
+        "importing": {
+          "id": "legacy-db-1"
+        },
+        "replace_paths": [["engine"]],
+        "before": {
+          "identifier": "legacy-db-1",
+          "engine": "postgres"
+        },
+        "after": {
+          "identifier": "legacy-db-1",
+          "engine": "mysql"
+        },
+        "after_unknown": {"endpoint": true}
+      }
+    },
+    {
+      "address": "module.legacy.aws_sqs_queue.deprecated",
+      "module_address": "module.legacy",
+      "mode": "managed",
+      "type": "aws_sqs_queue",
+      "name": "deprecated",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": ["forget"],
+        "before": {
+          "name": "deprecated-queue"
+        },
+        "after": null
+      }
+    },
+    {
+      "address": "module.network.aws_subnet.private[1]",
+      "module_address": "module.network",
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "private",
+      "index": 1,
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "action_reason": "replace_because_cannot_update",
+      "change": {
+        "actions": ["delete", "create"],
+        "replace_paths": [["cidr_block"]],
+        "before": {
+          "cidr_block": "10.0.2.0/24",
+          "arn": "arn:aws:ec2:us-east-1:123:subnet/sub-1"
+        },
+        "after": {
+          "cidr_block": "10.0.3.0/24",
+          "arn": null
+        },
+        "after_unknown": {
+          "arn": true
+        }
+      }
+    },
+    {
+      "address": "module.network.aws_subnet.cascade",
+      "module_address": "module.network",
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "cascade",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "action_reason": "replace_because_cannot_update",
+      "change": {
+        "actions": ["delete", "create"],
+        "replace_paths": [["vpc_id"]],
+        "before": {
+          "vpc_id": "vpc-111",
+          "cidr_block": "10.0.9.0/24"
+        },
+        "after": {
+          "vpc_id": null,
+          "cidr_block": "10.0.9.0/24"
+        },
+        "after_unknown": {
+          "vpc_id": true
+        }
+      }
+    },
+    {
+      "address": "module.legacy.aws_s3_bucket.staging_logs",
+      "module_address": "module.legacy",
+      "mode": "managed",
+      "type": "aws_s3_bucket",
+      "name": "staging_logs",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "action_reason": "replace_by_request",
+      "change": {
+        "actions": ["create", "delete"],
+        "replace_paths": [["bucket"]],
+        "before": {
+          "bucket": "staging-logs-v1"
+        },
+        "after": {
+          "bucket": "staging-logs-v2"
+        },
+        "after_unknown": {}
+      }
+    },
+    {
+      "address": "module.network.aws_subnet.private[2]",
+      "module_address": "module.network",
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "private",
+      "index": 2,
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "action_reason": "delete_because_count_index",
+      "change": {
+        "actions": ["delete"],
+        "before": {
+          "cidr_block": "10.0.4.0/24",
+          "vpc_id": "vpc-111"
+        },
+        "after": null
+      }
+    },
+    {
+      "address": "module.network.data.aws_ami.ubuntu",
+      "module_address": "module.network",
+      "mode": "data",
+      "type": "aws_ami",
+      "name": "ubuntu",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "action_reason": "read_because_config_unknown",
+      "change": {
+        "actions": ["read"],
+        "before": null,
+        "after": null,
+        "after_unknown": true
+      }
+    },
+    {
+      "address": "module.legacy.ephemeral.aws_secretsmanager_secret_version.temp",
+      "module_address": "module.legacy",
+      "mode": "ephemeral",
+      "type": "aws_secretsmanager_secret_version",
+      "name": "temp",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": ["open"],
+        "before": null,
+        "after": null,
+        "after_unknown": true
+      }
+    }
+  ]
+}

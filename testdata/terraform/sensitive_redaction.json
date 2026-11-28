@@ -1,0 +1,206 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.9.8",
+  "planned_values": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "module.db.aws_db_instance.primary",
+          "values": {
+            "password": "SECRET_CANARY_PLANNED_VALUES_SHOULD_BE_SKIPPED"
+          }
+        }
+      ]
+    }
+  },
+  "prior_state": {
+    "format_version": "1.0",
+    "terraform_version": "1.9.8",
+    "values": {
+      "root_module": {
+        "child_modules": [
+          {
+            "address": "module.db",
+            "resources": [
+              {
+                "address": "module.db.aws_db_instance.primary",
+                "values": {
+                  "password": "SECRET_CANARY_PRIOR_STATE_SHOULD_BE_SKIPPED"
+                }
+              }
+            ]
+          },
+          {
+            "address": "module.app",
+            "resources": [
+              {
+                "address": "module.app.aws_ecs_task_definition.worker",
+                "values": {
+                  "api_token": "SECRET_CANARY_PRIOR_STATE_APP_SHOULD_BE_SKIPPED"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "resource_changes": [
+    {
+      "address": "module.db.aws_db_instance.primary",
+      "module_address": "module.db",
+      "mode": "managed",
+      "type": "aws_db_instance",
+      "name": "primary",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": ["update"],
+        "before": {
+          "identifier": "prod-db",
+          "password": "SECRET_CANARY_BEFORE_PASSWORD",
+          "replica_token": "SECRET_CANARY_ONE_SIDED_BEFORE_ONLY",
+          "legacy_secret": "SECRET_CANARY_BECAME_SENSITIVE_BEFORE",
+          "unchanged_secret": "SECRET_CANARY_UNCHANGED_VALUE",
+          "rotated_key": "SECRET_CANARY_KNOWN_BEFORE_UNKNOWN_AFTER"
+        },
+        "after": {
+          "identifier": "prod-db",
+          "password": "SECRET_CANARY_AFTER_PASSWORD",
+          "replica_token": "public-now-or-cleared",
+          "legacy_secret": "SECRET_CANARY_BECAME_SENSITIVE_AFTER",
+          "unchanged_secret": "SECRET_CANARY_UNCHANGED_VALUE",
+          "rotated_key": null
+        },
+        "after_unknown": {
+          "rotated_key": true
+        },
+        "before_sensitive": {
+          "password": true,
+          "replica_token": true,
+          "unchanged_secret": true,
+          "rotated_key": true
+        },
+        "after_sensitive": {
+          "password": true,
+          "legacy_secret": true,
+          "unchanged_secret": true,
+          "rotated_key": true
+        }
+      }
+    },
+    {
+      "address": "module.app.aws_ecs_task_definition.worker",
+      "module_address": "module.app",
+      "mode": "managed",
+      "type": "aws_ecs_task_definition",
+      "name": "worker",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": ["update"],
+        "before": {
+          "family": "worker",
+          "auth": {
+            "user": "svc-worker",
+            "api_key": "SECRET_CANARY_NESTED_MAP_BEFORE"
+          },
+          "env_vars": [
+            {"name": "LOG_LEVEL", "value": "info"},
+            {"name": "DB_SECRET", "value": "SECRET_CANARY_SLICE_BEFORE"}
+          ]
+        },
+        "after": {
+          "family": "worker",
+          "auth": {
+            "user": "svc-worker",
+            "api_key": "SECRET_CANARY_NESTED_MAP_AFTER"
+          },
+          "env_vars": [
+            {"name": "LOG_LEVEL", "value": "debug"},
+            {"name": "DB_SECRET", "value": "SECRET_CANARY_SLICE_AFTER"}
+          ]
+        },
+        "after_unknown": {},
+        "before_sensitive": {
+          "auth": {
+            "api_key": true
+          },
+          "env_vars": [
+            {},
+            {"value": true}
+          ]
+        },
+        "after_sensitive": {
+          "auth": {
+            "api_key": true
+          },
+          "env_vars": [
+            {},
+            {"value": true}
+          ]
+        }
+      }
+    },
+    {
+      "address": "module.app.aws_ssm_parameter.noop_secret",
+      "module_address": "module.app",
+      "mode": "managed",
+      "type": "aws_ssm_parameter",
+      "name": "noop_secret",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": ["no-op"],
+        "before": {
+          "name": "/app/secret",
+          "value": "SECRET_CANARY_NOOP_SECRET"
+        },
+        "after": {
+          "name": "/app/secret",
+          "value": "SECRET_CANARY_NOOP_SECRET"
+        },
+        "before_sensitive": {"value": true},
+        "after_sensitive": {"value": true}
+      }
+    }
+  ],
+  "resource_drift": [
+    {
+      "address": "module.app.aws_secretsmanager_secret_version.api",
+      "module_address": "module.app",
+      "mode": "managed",
+      "type": "aws_secretsmanager_secret_version",
+      "name": "api",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": ["update"],
+        "before": {
+          "secret_string": "SECRET_CANARY_DRIFT_BEFORE",
+          "version_id": "v1"
+        },
+        "after": {
+          "secret_string": "SECRET_CANARY_DRIFT_AFTER",
+          "version_id": "v2"
+        },
+        "before_sensitive": {"secret_string": true},
+        "after_sensitive": {"secret_string": true}
+      }
+    }
+  ],
+  "output_changes": {
+    "root_db_password": {
+      "actions": ["update"],
+      "before": "SECRET_CANARY_ROOT_OUTPUT_BEFORE",
+      "after": "SECRET_CANARY_ROOT_OUTPUT_AFTER",
+      "after_unknown": false,
+      "before_sensitive": false,
+      "after_sensitive": true
+    },
+    "computed_api_token": {
+      "actions": ["update"],
+      "before": "SECRET_CANARY_COMPUTED_OUTPUT_BEFORE",
+      "after": null,
+      "after_unknown": true,
+      "before_sensitive": true,
+      "after_sensitive": true
+    }
+  }
+}

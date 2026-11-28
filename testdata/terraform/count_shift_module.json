@@ -1,0 +1,96 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.9.8",
+  "prior_state": {
+    "format_version": "1.0",
+    "terraform_version": "1.9.8",
+    "values": {
+      "root_module": {
+        "child_modules": [
+          {"address": "module.service[0]"},
+          {"address": "module.service[1]"},
+          {"address": "module.service[2]"}
+        ]
+      }
+    }
+  },
+  "resource_changes": [
+    {
+      "address": "module.service[0].aws_ecs_service.api",
+      "module_address": "module.service[0]",
+      "mode": "managed",
+      "type": "aws_ecs_service",
+      "name": "api",
+      "change": {
+        "actions": ["no-op"],
+        "before": {"name": "svc-0", "cluster": "prod"},
+        "after": {"name": "svc-0", "cluster": "prod"}
+      }
+    },
+    {
+      "address": "module.service[1].aws_ecs_service.api",
+      "module_address": "module.service[1]",
+      "mode": "managed",
+      "type": "aws_ecs_service",
+      "name": "api",
+      "change": {
+        "actions": ["update"],
+        "before": {"name": "svc-1", "cluster": "prod"},
+        "after": {"name": "svc-2", "cluster": "prod"}
+      }
+    },
+    {
+      "address": "module.service[2].aws_ecs_service.api",
+      "module_address": "module.service[2]",
+      "mode": "managed",
+      "type": "aws_ecs_service",
+      "name": "api",
+      "action_reason": "delete_because_no_module",
+      "change": {
+        "actions": ["delete"],
+        "before": {"name": "svc-2", "cluster": "prod"},
+        "after": null
+      }
+    },
+    {
+      "address": "module.service[0].aws_subnet.priv",
+      "module_address": "module.service[0]",
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "priv",
+      "change": {
+        "actions": ["no-op"],
+        "before": {"cidr_block": "10.3.0.0/24", "vpc_id": "vpc-1"},
+        "after": {"cidr_block": "10.3.0.0/24", "vpc_id": "vpc-1"}
+      }
+    },
+    {
+      "address": "module.service[1].aws_subnet.priv",
+      "module_address": "module.service[1]",
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "priv",
+      "action_reason": "replace_because_cannot_update",
+      "change": {
+        "actions": ["delete", "create"],
+        "replace_paths": [["cidr_block"]],
+        "before": {"cidr_block": "10.3.1.0/24", "vpc_id": "vpc-1", "arn": "arn:s1"},
+        "after": {"cidr_block": "10.3.2.0/24", "vpc_id": "vpc-1", "arn": null},
+        "after_unknown": {"arn": true}
+      }
+    },
+    {
+      "address": "module.service[2].aws_subnet.priv",
+      "module_address": "module.service[2]",
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "priv",
+      "action_reason": "delete_because_no_module",
+      "change": {
+        "actions": ["delete"],
+        "before": {"cidr_block": "10.3.2.0/24", "vpc_id": "vpc-1", "arn": "arn:s2"},
+        "after": null
+      }
+    }
+  ]
+}

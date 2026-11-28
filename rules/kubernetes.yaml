@@ -1,0 +1,74 @@
+# Curated additional Kubernetes manifest rules for `anydiff k8s`
+# Usage: anydiff k8s -i manifests.yaml -c rules/kubernetes.yaml --format markdown
+
+hooks:
+  pre_analyze:
+    - name: flag-single-replica-prod
+      adapter: k8s
+      type: expr
+      when: 'any(data.digest.changes.inspected, {(.kind == "Deployment" || .kind == "StatefulSet") && ((.namespace ?? "") contains "prod") && ((.key_attributes ?? {}).replicas == 1)}) || any(data.digest.changes.created, {(.kind == "Deployment" || .kind == "StatefulSet") && ((.namespace ?? "") contains "prod") && ((.key_attributes ?? {}).replicas == 1)})'
+      emit_anomaly:
+        code: K8S_SINGLE_REPLICA_PROD
+        severity: MEDIUM
+        address: k8s/prod/workloads
+        risk_tier: STANDARD
+        title: "Single-Replica Production Workload"
+        description: "Running a production Deployment or StatefulSet with replicas=1 creates a single point of failure during node drains or pod restarts."
+        summary: "Production workload is configured with only 1 replica."
+        recommendation: "Set replicas >= 2 (or configure an HPA with minReplicas >= 2) and add a PodDisruptionBudget."
+
+    - name: flag-secret-rotated
+      adapter: k8s
+      type: expr
+      when: 'any(data.digest.changes.updated, {.kind == "Secret"})'
+      emit_anomaly:
+        code: K8S_SECRET_ROTATED_ALERT
+        severity: MEDIUM
+        address: k8s/secrets
+        risk_tier: SECURITY
+        title: "Kubernetes Secret Modified"
+        description: "Updating a Secret does not automatically restart workloads consuming it via environment variables."
+        summary: "One or more Kubernetes Secret manifests were modified in this diff."
+        recommendation: "Verify dependent pods reload or roll out cleanly after Secret rotation."
+
+    - name: flag-crd-mutated
+      adapter: k8s
+      type: expr
+      when: 'any(data.digest.changes.created, {.kind == "CustomResourceDefinition"}) || any(data.digest.changes.updated, {.kind == "CustomResourceDefinition"})'
+      emit_anomaly:
+        code: K8S_CRD_MUTATED
+        severity: HIGH
+        address: k8s/crds
+        risk_tier: STATEFUL
+        title: "CustomResourceDefinition Schema Change"
+        description: "Creating or updating a CustomResourceDefinition changes cluster-wide API schemas and can affect existing custom resources and operators."
+        summary: "One or more CustomResourceDefinition manifests are created or updated."
+        recommendation: "Verify backward compatibility of CRD schema changes and conversion webhooks."
+
+    - name: flag-cluster-rbac-created
+      adapter: k8s
+      type: expr
+      when: 'any(data.digest.changes.created, {.kind == "ClusterRole" || .kind == "ClusterRoleBinding"})'
+      emit_anomaly:
+        code: K8S_CLUSTER_WIDE_RBAC_CREATED
+        severity: HIGH
+        address: k8s/rbac
+        risk_tier: SECURITY
+        title: "New Cluster-Wide RBAC Grant"
+        description: "ClusterRoles and ClusterRoleBindings grant permissions across every namespace in the cluster."
+        summary: "New ClusterRole or ClusterRoleBinding manifest is being introduced."
+        recommendation: "Prefer namespace-scoped Role/RoleBinding whenever cluster-wide scope is unnecessary."
+
+  post_analyze:
+    - name: flag-large-k8s-deletion
+      adapter: k8s
+      type: expr
+      when: '(data.digest.stats.delete ?? 0) >= 10'
+      emit_anomaly:
+        code: K8S_LARGE_MANIFEST_BLAST_RADIUS
+        severity: HIGH
+        address: k8s/diff
+        title: "Large Kubernetes Deletion Blast Radius"
+        description: "Deleting 10 or more Kubernetes manifests in a single change increases outage and accidental pruning risk."
+        summary: "Diff deletes 10 or more Kubernetes resources at once."
+        recommendation: "Verify manifest pruning is intentional before applying to the cluster."

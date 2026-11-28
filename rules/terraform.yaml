@@ -1,0 +1,199 @@
+# Curated custom Terraform / OpenTofu rules for `anydiff tf`
+# Usage: anydiff tf -i plan.json -c rules/terraform.yaml --format markdown
+
+hooks:
+  pre_analyze:
+    - name: flag-unpinned-git-module
+      adapter: tf
+      type: expr
+      when: 'any(data.digest.changes.creations.fresh_modules, {(.source ?? "") startsWith "git::" && (!((.source ?? "") contains "?ref=") || (.source ?? "") endsWith "?ref=main" || (.source ?? "") endsWith "?ref=master")})'
+      emit_anomaly:
+        code: UNPINNED_GIT_MODULE
+        severity: HIGH
+        address: module.unpinned
+        risk_tier: SECURITY
+        title: "Unpinned Git Module Source"
+        description: "Fresh Terraform modules fetched over Git without an immutable ?ref= release tag or commit SHA can silently drift across applies."
+        summary: "One or more fresh Git modules are not pinned to an immutable ?ref= tag or SHA."
+        recommendation: "Pin every Git module source to an immutable tag or commit SHA (?ref=v1.2.3)."
+
+    - name: flag-unpinned-registry-module
+      adapter: tf
+      type: expr
+      when: 'any(data.digest.changes.creations.fresh_modules, {(.source ?? "") != "" && !((.source ?? "") startsWith "./") && !((.source ?? "") startsWith "../") && !((.source ?? "") startsWith "git::") && (.version_constraint ?? "") == ""})'
+      emit_anomaly:
+        code: UNPINNED_REGISTRY_MODULE
+        severity: MEDIUM
+        address: module.unpinned_registry
+        risk_tier: STANDARD
+        title: "Unpinned Registry Module Version"
+        description: "Fresh Terraform Registry modules without a version constraint resolve to the latest release, reducing build reproducibility."
+        summary: "One or more fresh registry modules omit a version_constraint."
+        recommendation: "Pin every remote module call with an explicit version constraint (e.g., ~> 5.0)."
+
+    - name: flag-high-risk-fresh-module
+      adapter: tf
+      type: expr
+      when: 'any(data.digest.changes.creations.fresh_modules, {"STATEFUL" in (.risk_tiers ?? []) && "SECURITY" in (.risk_tiers ?? [])})'
+      emit_anomaly:
+        code: HIGH_RISK_FRESH_MODULE_REVIEW
+        severity: MEDIUM
+        address: module.fresh
+        risk_tier: STATEFUL
+        title: "High-Risk Fresh Module Provisioning"
+        description: "A newly added module introduces both STATEFUL and SECURITY resources in the same plan."
+        summary: "Fresh module provisions both stateful data stores and security/IAM resources."
+        recommendation: "Verify encryption, backups, and least-privilege IAM bindings before apply."
+
+    - name: flag-replace-with-import
+      adapter: tf
+      type: expr
+      when: 'any(data.digest.changes.creations.imports, {"delete" in (.actions ?? [])})'
+      emit_anomaly:
+        code: IMPORT_WITH_REPLACEMENT
+        severity: HIGH
+        address: plan.imports
+        risk_tier: STATEFUL
+        title: "Imported Resource Scheduled for Replacement"
+        description: "An import block is paired with a destructive replacement action, which will destroy the newly imported infrastructure immediately after importing."
+        summary: "One or more imported resources are scheduled for replacement."
+        recommendation: "Align HCL configuration with imported live attributes before applying so import is a clean no-op."
+
+    - name: flag-orphaned-high-risk-forget
+      adapter: tf
+      type: expr
+      when: 'any(data.digest.changes.destructions.forgets, {(.risk_tier ?? "") == "STATEFUL" || (.risk_tier ?? "") == "SECURITY"})'
+      emit_anomaly:
+        code: ORPHANED_HIGH_RISK_RESOURCE
+        severity: MEDIUM
+        address: plan.forgets
+        risk_tier: STATEFUL
+        title: "High-Risk Resource Forgotten From State"
+        description: "A stateful or security resource is being removed from Terraform state (destroy = false), leaving live infrastructure outside IaC governance."
+        summary: "One or more STATEFUL or SECURITY resources are being forgotten from state."
+        recommendation: "Confirm ownership handoff to another workspace or management tool."
+
+    - name: flag-network-destroy-first
+      adapter: tf
+      type: expr
+      when: 'any(data.digest.changes.destructions.replacements, {(.risk_tier ?? "") == "NETWORK" && (.order ?? "") == "destroy_before_create"})'
+      emit_anomaly:
+        code: NETWORK_DESTROY_BEFORE_CREATE
+        severity: HIGH
+        address: plan.network_replacements
+        risk_tier: NETWORK
+        title: "Network Resource Destroy-Before-Create Replacement"
+        description: "Replacing a VPC, subnet, route, load balancer, or gateway with destroy_before_create interrupts active network traffic during recreation."
+        summary: "One or more NETWORK resources are scheduled for destroy-before-create replacement."
+        recommendation: "Use lifecycle { create_before_destroy = true } or stage a blue/green network cutover."
+
+    - name: flag-tainted-or-forced-replace
+      adapter: tf
+      type: expr
+      when: 'any(data.digest.changes.destructions.replacements, {(.action_reason ?? "") == "replace_because_tainted" || (.action_reason ?? "") == "replace_by_request"})'
+      emit_anomaly:
+        code: FORCED_RESOURCE_REPLACEMENT
+        severity: MEDIUM
+        address: plan.replacements
+        risk_tier: STANDARD
+        title: "Tainted or CLI-Forced Resource Replacement"
+        description: "A resource is being replaced due to state taint or an explicit -replace CLI flag rather than an HCL configuration diff."
+        summary: "One or more resources are marked for forced replacement (tainted or -replace)."
+        recommendation: "Confirm the manual taint or -replace request is still needed for this apply."
+
+    - name: flag-public-sg-ingress
+      adapter: tf
+      type: expr
+      when: 'any(data.digest.changes.updates, {(.type ?? "") startsWith "aws_security_group" && ("cidr_blocks" in (.changed_keys ?? []) || "ingress" in (.changed_keys ?? [])) && (string(.diff ?? {}) contains "0.0.0.0/0")})'
+      emit_anomaly:
+        code: PUBLIC_SG_INGRESS
+        severity: CRITICAL
+        address: aws_security_group
+        risk_tier: SECURITY
+        title: "Public Security Group Ingress (0.0.0.0/0)"
+        description: "A security group or rule update exposes ingress traffic directly to 0.0.0.0/0."
+        summary: "Security group update references 0.0.0.0/0 in ingress or cidr_blocks."
+        recommendation: "Restrict ingress CIDRs to VPC, corporate VPN, or load balancer security groups."
+
+    - name: flag-wildcard-iam-policy
+      adapter: tf
+      type: expr
+      when: 'any(data.digest.changes.updates, {(.risk_tier ?? "") == "SECURITY" && ("policy" in (.changed_keys ?? []) || "assume_role_policy" in (.changed_keys ?? []) || "inline_policy" in (.changed_keys ?? [])) && ((string(.diff ?? {}) contains "after:*") || (string(.diff ?? {}) contains "value:*"))})'
+      emit_anomaly:
+        code: WILDCARD_IAM_POLICY_CHANGE
+        severity: CRITICAL
+        address: plan.iam_policies
+        risk_tier: SECURITY
+        title: "Wildcard IAM Policy Escalation"
+        description: "An IAM policy update introduces wildcard (*) permissions or resources, granting overly broad access."
+        summary: "Security resource policy update introduces a wildcard (*) statement value."
+        recommendation: "Scope IAM Action and Resource fields to least-privilege ARNs and actions."
+
+    - name: flag-public-storage-or-db-exposure
+      adapter: tf
+      type: expr
+      when: 'any(data.digest.changes.updates, {(.risk_tier ?? "") == "STATEFUL" && (("publicly_accessible" in (.changed_keys ?? []) && (string((.diff ?? {}).publicly_accessible ?? {}) contains "after:true")) || ("acl" in (.changed_keys ?? []) && (string((.diff ?? {}).acl ?? {}) contains "public-read")) || (("block_public_acls" in (.changed_keys ?? []) || "block_public_policy" in (.changed_keys ?? [])) && (string(.diff ?? {}) contains "after:false")))})'
+      emit_anomaly:
+        code: PUBLIC_STATEFUL_EXPOSURE
+        severity: CRITICAL
+        address: plan.stateful_exposure
+        risk_tier: STATEFUL
+        title: "Public Access Enabled on Stateful Resource"
+        description: "A database or storage bucket update enables public accessibility, sets a public ACL, or disables public-access block safeguards."
+        summary: "Stateful resource update weakens public-access protections."
+        recommendation: "Keep databases private and S3/storage public-access blocks enabled."
+
+    - name: flag-stateful-encryption-change
+      adapter: tf
+      type: expr
+      when: 'any(data.digest.changes.updates, {(.risk_tier ?? "") == "STATEFUL" && ("kms_key_id" in (.changed_keys ?? []) || "encrypted" in (.changed_keys ?? []) || "storage_encrypted" in (.changed_keys ?? []) || "server_side_encryption_configuration" in (.changed_keys ?? []))})'
+      emit_anomaly:
+        code: STATEFUL_ENCRYPTION_MODIFIED
+        severity: HIGH
+        address: plan.stateful_encryption
+        risk_tier: STATEFUL
+        title: "Stateful Resource Encryption Modified"
+        description: "Changing encryption settings or KMS keys on stateful storage/databases can break reader access or trigger data migration."
+        summary: "Stateful resource modifies encryption or KMS key configuration."
+        recommendation: "Verify KMS key policies and confirm whether the change forces underlying data re-encryption."
+
+    - name: flag-sensitive-secret-rotated
+      adapter: tf
+      type: expr
+      when: 'any(data.digest.changes.updates, {((.risk_tier ?? "") == "STATEFUL" || (.risk_tier ?? "") == "SECURITY") && (string(.diff ?? {}) contains "value_changed:true")})'
+      emit_anomaly:
+        code: SENSITIVE_SECRET_ROTATED
+        severity: MEDIUM
+        address: plan.secrets
+        risk_tier: SECURITY
+        title: "Sensitive Credential Value Rotated"
+        description: "A Terraform-marked sensitive attribute on a stateful or security resource changed value."
+        summary: "Redacted sensitive credential on a STATEFUL or SECURITY resource changed."
+        recommendation: "Verify dependent applications and secrets managers pick up the rotated credential."
+
+  post_analyze:
+    - name: guard-bulk-deletion
+      adapter: tf
+      type: expr
+      when: '(data.digest.stats.delete ?? 0) >= 20'
+      emit_anomaly:
+        code: BULK_DELETION_GUARD
+        severity: CRITICAL
+        address: plan.stats
+        title: "Bulk Resource Deletion Guard"
+        description: "Plans deleting 20 or more managed resources at once carry high blast-radius risk and may indicate misconfigured targeting or accidental module removal."
+        summary: "Plan schedules 20 or more pure resource deletions."
+        recommendation: "Hold apply and confirm bulk decommissioning is intentional."
+
+    - name: guard-bulk-replacement
+      adapter: tf
+      type: expr
+      when: '(data.digest.stats.replace ?? 0) >= 10'
+      emit_anomaly:
+        code: BULK_REPLACEMENT_GUARD
+        severity: HIGH
+        address: plan.stats
+        title: "Bulk Resource Replacement Guard"
+        description: "Replacing 10 or more resources in a single plan creates high rollout and availability risk."
+        summary: "Plan schedules 10 or more resource replacements."
+        recommendation: "Confirm mass replacement is expected and consider batching or targeted applies."

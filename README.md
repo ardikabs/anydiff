@@ -1,0 +1,209 @@
+# anydiff
+
+**Semantic change & anomaly digester for Terraform/OpenTofu plans, Kubernetes YAML manifests, and Git repository diffs.**
+
+`anydiff` compiles to a single static Go binary with zero runtime dependencies. It strips out noise, redacts secrets up front, surfaces high-signal structural and security anomalies with an inline glossary, and outputs deterministic, token-budgeted **JSON** (for AI review agents) or **Markdown** (for PR comments and CI gates).
+
+---
+
+## Why `anydiff`?
+
+Raw `terraform show -json` plans, rendered Helm/Kustomize manifests, and lockfile `git diff` patches are huge, noisy, and dangerous to paste straight into an LLM or PR review:
+
+- **Token bloat:** Unchanged resources, `prior_state` attributes, Kubernetes `managedFields`, and 10,000-line lockfile diffs bury the real changes.
+- **Secret exposure:** Raw plans and manifests contain plaintext sensitive attributes, Kubernetes `Secret` payloads, or accidentally committed credentials.
+- **Hidden failure modes:** `count` index shifts, immutable Kubernetes field edits (`spec.selector`, `PVC.storageClassName`), missing `moved` blocks, or cross-file version drift look ordinary in raw line diffs.
+
+`anydiff` compresses raw artifacts into a compact semantic digest so **humans and AI review agents only read underlying source files when anomalies or high-risk changes occur**.
+
+---
+
+## Adapters & Built-In Detectors (26 Total)
+
+| Subcommand | Input | Built-In Detectors | Key Capabilities |
+| :--- | :--- | :---: | :--- |
+| **`anydiff tf`** | `terraform show -json` / `tofu show -json` | **11** | Slim decoder (~267 ms on 51 MB plans), two-sided union secret redaction, module attribution, IAM JSON semantic diff, `count` shift & rename heuristics |
+| **`anydiff k8s`** | Plain Kubernetes YAML (file, dir, stdin, or `--base` diff) | **8** | Multi-doc YAML & `List` expansion, `Secret` & inline env redaction, server metadata stripping, immutable field & workload/RBAC checks (no cluster needed) |
+| **`anydiff repo`** | Unified `git diff` (stdin or patch file; no `git` exec) | **7** | Inline secret scrubbing, lockfile summarization, multi-ecosystem version & drift extraction (`go.mod`, `package.json`, `Dockerfile`, `Chart.yaml`, GitHub Actions, `.tf`) |
+
+See [docs/anydiff/anomaly-codes.md](docs/anydiff/anomaly-codes.md) for the complete reference of all 26 built-in codes and why each is flagged.
+
+---
+
+## What Output Looks Like (`--format markdown`)
+
+```markdown
+# anydiff Summary (repo)
+
+- **Tool:** `git` | **Format:** `unified-diff` | **Analyzer:** `0.1.0`
+- **Status:** Changes detected.
+
+## Anomalies (3)
+
+- **[HIGH] REPO_MAJOR_VERSION_BUMP** `go.mod` (STANDARD): Major version upgrade for github.com/gin-gonic/gin (go) in go.mod: v1.9.1 -> v2.0.0.
+  - Recommendation: Review upstream changelogs and breaking-change migration guides before merging.
+- **[MEDIUM] REPO_VERSION_DRIFT** `go`: Version drift for go across 3 files (.github/workflows/ci.yml=1.23, Dockerfile=1.24, go.mod=1.26).
+  - Recommendation: Align component and runtime versions across manifests, Dockerfiles, and CI workflows.
+- **[MEDIUM] REPO_UNPINNED_DEPENDENCY** `Dockerfile` (SECURITY): Unpinned docker reference for alpine in Dockerfile (latest).
+  - Recommendation: Pin to an immutable release tag, constrained version, or SHA digest for reproducible builds.
+
+### Anomaly Glossary
+
+- **REPO_MAJOR_VERSION_BUMP** *(Major Version Bump — `builtin`)*: A direct dependency, runtime, container base image, or Helm chart underwent a breaking major semantic version upgrade.
+- **REPO_UNPINNED_DEPENDENCY** *(Unpinned Dependency Reference — `builtin`)*: A dependency, container base image, or GitHub Action uses a floating branch, :latest/untagged image, or wildcard version instead of a pinned version or digest.
+- **REPO_VERSION_DRIFT** *(Cross-File Version Drift — `builtin`)*: Conflicting target versions were specified for the same runtime or component across multiple files in the diff.
+```
+
+Only anomaly codes **actually triggered** in the run appear in `anomaly_glossary` (JSON) and `### Anomaly Glossary` (Markdown), keeping output compact while remaining self-explanatory.
+
+---
+
+## Quick Start
+
+### Install / Build
+
+Requires Go 1.26+:
+
+```bash
+# Build static binary into bin/anydiff
+make build
+
+# Install into $(GOPATH)/bin
+make install
+
+# Cross-compile static binaries for darwin/linux (amd64/arm64) + checksums
+make build-dist VERSION=v0.1.0
+```
+
+### Use as a Go Package
+
+```bash
+go get github.com/ardikabs/anydiff
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/ardikabs/anydiff/pkg/anydiff"
+	"github.com/ardikabs/anydiff/pkg/model"
+)
+
+func main() {
+	res, err := anydiff.Digest(context.Background(), anydiff.ModeTerraform,
+		anydiff.WithInputPath("plan.json"), // or WithInputBytes / WithInputReader
+		anydiff.WithFormat(anydiff.FormatMarkdown),
+		anydiff.WithFailOn(model.SeverityHigh),
+		anydiff.WithMaxOutputBytes(24000),
+	)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Print(string(res.Output))
+}
+```
+
+Public packages: `pkg/anydiff` (`Digest`, `Render`, functional `With*` options), `pkg/model`, `pkg/config`, and `pkg/hook` (for in-process Go `HookFunc`s).
+
+### Everyday & GitOps Usage
+
+```bash
+# 1. Terraform / OpenTofu plan -> Markdown PR summary
+terraform show -json tfplan | anydiff tf -f markdown > summary.md
+tofu show -json tfplan      | anydiff tf -c .anydiff.yaml --fail-on HIGH
+
+# 2. Kubernetes manifests (snapshot or GitOps base vs. head diff without cluster access)
+anydiff k8s -i manifests/ -f markdown
+git worktree add /tmp/base origin/main
+kustomize build /tmp/base/overlays/prod > /tmp/base.yaml
+kustomize build ./overlays/prod         > /tmp/head.yaml
+anydiff k8s --base /tmp/base.yaml -i /tmp/head.yaml -f markdown --fail-on HIGH > k8s.md
+git worktree remove /tmp/base
+
+# 3. Repository PR diff
+git diff origin/main...HEAD | anydiff repo -f markdown --fail-on HIGH > repo.md
+
+# 4. AI agent two-step drill-down (bounded overview -> targeted inspection)
+anydiff tf -i plan.json --max-output-bytes 24000
+anydiff tf -i plan.json --filter module.network.aws_subnet --verbose-diffs
+```
+
+---
+
+## Custom Rules (`rules/`) & 6-Stage Pipeline Hooks
+
+Extend `anydiff` without writing or recompiling Go across 6 strictly post-redaction hook stages (`pre_classify`, `post_classify`, `pre_analyze`, `post_analyze`, `pre_render`, `post_render`):
+
+```text
+Parse ─▶ Secret Redaction ─▶ [pre_classify] ─▶ Classify ─▶ [post_classify]
+                          ─▶ [pre_analyze]  ─▶ Detect   ─▶ [post_analyze]
+                          ─▶ [pre_render]   ─▶ Render   ─▶ [post_render]
+```
+
+- **Sandboxed inline rules (`type: expr`):** Evaluated in-process via [`expr-lang/expr`](https://expr-lang.org). Safe to run on untrusted PRs without `--enable-hooks`. Ready-to-use custom packs live in [`rules/`](rules/):
+  - [`rules/terraform.yaml`](rules/terraform.yaml) — unpinned Git modules, forgotten stateful/security resources, `0.0.0.0/0` SG ingress, bulk deletion guard
+  - [`rules/kubernetes.yaml`](rules/kubernetes.yaml) — single-replica prod workloads, Secret rotation alerts, CRD mutations, cluster-wide RBAC, large deletion blast radius
+  - [`rules/repo.yaml`](rules/repo.yaml) — added binaries, `.anydiff.yaml` modifications, deleted SQL migrations, bundled major upgrades, large PRs
+- **External script hooks (`type: exec`):** Write hooks in Python, Bash, `jq`, Node, or any executable using a uniform JSON `stdin` → `stdout` contract. Config-defined `exec` hooks require explicit `--enable-hooks` opt-in; ad-hoc `--hook <stage>=<command>` flags run directly.
+
+```bash
+# Run with a curated custom rule pack
+terraform show -json tfplan | anydiff tf -c rules/terraform.yaml -f markdown
+
+# Run with an ad-hoc post_render wrapper
+git diff origin/main...HEAD | anydiff repo -f markdown \
+  --hook 'post_render=jq "{action:\"continue\", data:{output: (\"<!-- anydiff -->\\n\" + .data.output)}}"'
+```
+
+---
+
+## CLI Reference
+
+All flags below are shared across `anydiff tf`, `anydiff k8s`, and `anydiff repo`:
+
+| Flag | Default | Description |
+| :--- | :--- | :--- |
+| `--input`, `-i` | `-` (stdin) | Input file path (or directory for `anydiff k8s`). |
+| `--base`, `-b` *(k8s only)* | `""` | Base Kubernetes manifest file or directory to diff against `--input`. |
+| `--format`, `-f` | `json` | Output format: `json` or `markdown`. |
+| `--config`, `-c` | `""` | Optional `.anydiff.yaml` configuration or custom rule pack path. |
+| `--filter` | `""` | Clean boundary prefix filter (address, namespace/kind, or file path). |
+| `--collapse-threshold` | `5` | Collapse repetitive identical changes at or above this count (`0` disables). |
+| `--max-diff-bytes` | `4096` | Max serialized bytes per resource diff before UTF-8 safe truncation (`0` = unlimited). |
+| `--max-output-bytes` | `0` | Global output byte cap (`0` = unlimited); always preserves metadata, stats, anomalies, and glossary. |
+| `--verbose-diffs` | `false` | Include full before/after diffs for `STANDARD` updates and formatting-only diffs. |
+| `--fail-on` | `""` | Exit with code `2` if any anomaly meets or exceeds `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`. |
+| `--enable-hooks` | `false` | Opt-in gate required to execute `type: exec` hooks declared in `.anydiff.yaml`. |
+| `--hook` | `""` | Repeatable ad-hoc trusted `exec` hook in `<stage>=<command>` form. |
+
+### Streams & Exit Codes
+
+- **`stdout`:** Exclusively contains the rendered JSON or Markdown digest.
+- **`stderr`:** Exclusively contains warnings, hook stderr, and errors.
+- **`0`:** Success (without `--fail-on`, `anydiff` always exits `0` on valid input even when anomalies are present).
+- **`1`:** Runtime, parsing, flag, config, or hook error / `abort`.
+- **`2`:** Analysis succeeded (`stdout` populated) and at least one anomaly met or exceeded `--fail-on`.
+
+---
+
+## Development & Verification
+
+```bash
+make test         # Race-enabled unit tests + coverage check
+make test-golden  # Golden snapshot & SHA-256 determinism checks across tf, k8s, repo
+make bench        # 50 MB synthetic Terraform plan benchmarks
+make lint         # golangci-lint (installed locally to bin/)
+```
+
+## Documentation
+
+- [Getting Started](docs/anydiff/getting-started.md) — 5-minute onboarding: build, run your first `tf`/`k8s`/`repo` digest (including bundled testdata), drill down, and add CI gates.
+- [User Guide](docs/anydiff/user-guide.md) — Subcommand workflows, `.anydiff.yaml`, hooks cookbook, GitHub Actions & GitLab CI GitOps recipes, and glossary of terms.
+- [Configuration & CLI Reference](docs/anydiff/references.md) — Complete `.anydiff.yaml` schema, built-in defaults, `type: expr` (`when`, `emit_anomaly`, `set_meta`, `action`) & `type: exec` (`command`, `timeout`, `env`) fields, and CLI flags.
+- [Anomaly Codes & Rule Catalog](docs/anydiff/anomaly-codes.md) — Complete reference of all 26 built-in anomaly codes and curated custom `type: expr` rules.
+- [Hook & Data Schema Reference](docs/anydiff/hook-data-reference.md) — Exact JSON schemas for every hook stage (`pre_classify` through `post_render`), `HookResponse.data` patch semantics, and per-adapter `changes` / `stats` fields.
+- [Custom Rule Packs](rules/README.md) — Drop-in `.yaml` rule packs for Terraform, Kubernetes, and Git diffs.
+- [Developer Guide](docs/anydiff/developer-guide.md) — Multi-adapter architecture, `internal/pipeline` stages, `Detector` interface, hook JSON schemas, and adding new adapters.

@@ -1,0 +1,183 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.9.8",
+  "prior_state": {
+    "format_version": "1.0",
+    "terraform_version": "1.9.8",
+    "values": {
+      "root_module": {
+        "child_modules": [
+          {
+            "address": "module.a",
+            "child_modules": [
+              {
+                "address": "module.a.module.b[0]"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "configuration": {
+    "root_module": {
+      "module_calls": {
+        "a": {
+          "source": "./modules/parent-network",
+          "version_constraint": "",
+          "module": {
+            "module_calls": {
+              "b": {
+                "source": "terraform-aws-modules/vpc/aws//modules/subnets",
+                "version_constraint": "~> 5.1.0"
+              },
+              "flow_logs": {
+                "source": "git::https://example.com/terraform-flow-logs.git?ref=v1.4.0",
+                "version_constraint": ">= 1.4.0"
+              }
+            }
+          }
+        },
+        "app": {
+          "source": "registry.terraform.io/corp/service-app/aws",
+          "version_constraint": "~> 2.0"
+        }
+      }
+    }
+  },
+  "resource_changes": [
+    {
+      "address": "module.a.module.b[0].aws_subnet.extra",
+      "module_address": "module.a.module.b[0]",
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "extra",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": ["create"],
+        "before": null,
+        "after": {
+          "cidr_block": "10.20.4.0/24",
+          "vpc_id": "vpc-123"
+        },
+        "after_unknown": {"id": true}
+      }
+    },
+    {
+      "address": "module.a.module.flow_logs.aws_flow_log.vpc",
+      "module_address": "module.a.module.flow_logs",
+      "mode": "managed",
+      "type": "aws_flow_log",
+      "name": "vpc",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": ["create"],
+        "before": null,
+        "after": {
+          "log_destination_type": "s3"
+        },
+        "after_unknown": {"id": true}
+      }
+    },
+    {
+      "address": "module.a.module.flow_logs.aws_iam_role.flow_logs",
+      "module_address": "module.a.module.flow_logs",
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "flow_logs",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": ["create"],
+        "before": null,
+        "after": {
+          "name": "vpc-flow-logs-role"
+        },
+        "after_unknown": {"arn": true}
+      }
+    },
+    {
+      "address": "module.app[\"prod\"].aws_s3_bucket.artifacts",
+      "module_address": "module.app[\"prod\"]",
+      "mode": "managed",
+      "type": "aws_s3_bucket",
+      "name": "artifacts",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": ["create"],
+        "before": null,
+        "after": {
+          "bucket": "prod-app-artifacts"
+        },
+        "after_unknown": {"arn": true}
+      }
+    },
+    {
+      "address": "module.app[\"prod\"].aws_security_group.web",
+      "module_address": "module.app[\"prod\"]",
+      "mode": "managed",
+      "type": "aws_security_group",
+      "name": "web",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": ["create"],
+        "before": null,
+        "after": {
+          "name": "prod-web-sg"
+        },
+        "after_unknown": {"id": true}
+      }
+    },
+    {
+      "address": "aws_s3_bucket.adhoc_exports",
+      "module_address": "",
+      "mode": "managed",
+      "type": "aws_s3_bucket",
+      "name": "adhoc_exports",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": ["create"],
+        "before": null,
+        "after": {
+          "bucket": "corp-adhoc-exports"
+        },
+        "after_unknown": {"arn": true}
+      }
+    },
+    {
+      "address": "random_id.suffix",
+      "module_address": "",
+      "mode": "managed",
+      "type": "random_id",
+      "name": "suffix",
+      "provider_name": "registry.terraform.io/hashicorp/random",
+      "change": {
+        "actions": ["create"],
+        "before": null,
+        "after": {
+          "byte_length": 4
+        },
+        "after_unknown": {"hex": true}
+      }
+    },
+    {
+      "address": "aws_instance.legacy_bastion",
+      "module_address": "",
+      "mode": "managed",
+      "type": "aws_instance",
+      "name": "legacy_bastion",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": ["update"],
+        "before": {
+          "instance_type": "t3.micro",
+          "name": "bastion"
+        },
+        "after": {
+          "instance_type": "t3.small",
+          "name": "bastion"
+        },
+        "after_unknown": {}
+      }
+    }
+  ]
+}

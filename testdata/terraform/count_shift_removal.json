@@ -1,0 +1,171 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.9.8",
+  "prior_state": {
+    "format_version": "1.0",
+    "terraform_version": "1.9.8",
+    "values": {
+      "root_module": {
+        "child_modules": [
+          {"address": "module.network"},
+          {"address": "module.compute"}
+        ]
+      }
+    }
+  },
+  "resource_changes": [
+    {
+      "address": "module.network.aws_subnet.private[0]",
+      "module_address": "module.network",
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "private",
+      "index": 0,
+      "change": {
+        "actions": ["no-op"],
+        "before": {"vpc_id": "vpc-1", "cidr_block": "10.0.0.0/24", "availability_zone": "us-east-1a"},
+        "after": {"vpc_id": "vpc-1", "cidr_block": "10.0.0.0/24", "availability_zone": "us-east-1a"}
+      }
+    },
+    {
+      "address": "module.network.aws_subnet.private[1]",
+      "module_address": "module.network",
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "private",
+      "index": 1,
+      "action_reason": "replace_because_cannot_update",
+      "change": {
+        "actions": ["delete", "create"],
+        "replace_paths": [["cidr_block"]],
+        "before": {"vpc_id": "vpc-1", "cidr_block": "10.0.1.0/24", "availability_zone": "us-east-1b", "arn": "arn:sub:1"},
+        "after": {"vpc_id": "vpc-1", "cidr_block": "10.0.3.0/24", "availability_zone": "us-east-1d", "arn": null},
+        "after_unknown": {"arn": true}
+      }
+    },
+    {
+      "address": "module.network.aws_subnet.private[2]",
+      "module_address": "module.network",
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "private",
+      "index": 2,
+      "action_reason": "replace_because_cannot_update",
+      "change": {
+        "actions": ["delete", "create"],
+        "replace_paths": [["cidr_block"]],
+        "before": {"vpc_id": "vpc-1", "cidr_block": "10.0.2.0/24", "availability_zone": "us-east-1c", "arn": "arn:sub:2"},
+        "after": {"vpc_id": "vpc-1", "cidr_block": "10.0.4.0/24", "availability_zone": "us-east-1e", "arn": null},
+        "after_unknown": {"arn": true}
+      }
+    },
+    {
+      "address": "module.network.aws_subnet.private[3]",
+      "module_address": "module.network",
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "private",
+      "index": 3,
+      "action_reason": "delete_because_count_index",
+      "change": {
+        "actions": ["delete"],
+        "before": {"vpc_id": "vpc-1", "cidr_block": "10.0.3.0/24", "availability_zone": "us-east-1d", "arn": "arn:sub:3"},
+        "after": null
+      }
+    },
+    {
+      "address": "module.network.aws_subnet.private[4]",
+      "module_address": "module.network",
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "private",
+      "index": 4,
+      "action_reason": "delete_because_count_index",
+      "change": {
+        "actions": ["delete"],
+        "before": {"vpc_id": "vpc-1", "cidr_block": "10.0.4.0/24", "availability_zone": "us-east-1e", "arn": "arn:sub:4"},
+        "after": null
+      }
+    },
+    {
+      "address": "module.compute.aws_instance.worker[0]",
+      "module_address": "module.compute",
+      "mode": "managed",
+      "type": "aws_instance",
+      "name": "worker",
+      "index": 0,
+      "change": {
+        "actions": ["no-op"],
+        "before": {"name": "worker-0", "availability_zone": "us-east-1a"},
+        "after": {"name": "worker-0", "availability_zone": "us-east-1a"}
+      }
+    },
+    {
+      "address": "module.compute.aws_instance.worker[1]",
+      "module_address": "module.compute",
+      "mode": "managed",
+      "type": "aws_instance",
+      "name": "worker",
+      "index": 1,
+      "change": {
+        "actions": ["update"],
+        "before": {"name": "worker-1", "availability_zone": "us-east-1b"},
+        "after": {"name": "worker-2", "availability_zone": "us-east-1c"}
+      }
+    },
+    {
+      "address": "module.compute.aws_instance.worker[2]",
+      "module_address": "module.compute",
+      "mode": "managed",
+      "type": "aws_instance",
+      "name": "worker",
+      "index": 2,
+      "action_reason": "delete_because_count_index",
+      "change": {
+        "actions": ["delete"],
+        "before": {"name": "worker-2", "availability_zone": "us-east-1c"},
+        "after": null
+      }
+    },
+    {
+      "address": "module.network.aws_subnet.public[0]",
+      "module_address": "module.network",
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "public",
+      "index": 0,
+      "change": {
+        "actions": ["update"],
+        "before": {"vpc_id": "vpc-1", "map_public_ip_on_launch": true, "cidr_block": "10.1.0.0/24", "tags": {"team": "core"}},
+        "after": {"vpc_id": "vpc-1", "map_public_ip_on_launch": true, "cidr_block": "10.1.0.0/24", "tags": {"team": "platform"}}
+      }
+    },
+    {
+      "address": "module.network.aws_subnet.public[1]",
+      "module_address": "module.network",
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "public",
+      "index": 1,
+      "change": {
+        "actions": ["no-op"],
+        "before": {"vpc_id": "vpc-1", "map_public_ip_on_launch": true, "cidr_block": "10.1.1.0/24", "tags": {"team": "core"}},
+        "after": {"vpc_id": "vpc-1", "map_public_ip_on_launch": true, "cidr_block": "10.1.1.0/24", "tags": {"team": "core"}}
+      }
+    },
+    {
+      "address": "module.network.aws_subnet.public[2]",
+      "module_address": "module.network",
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "public",
+      "index": 2,
+      "action_reason": "delete_because_count_index",
+      "change": {
+        "actions": ["delete"],
+        "before": {"vpc_id": "vpc-1", "map_public_ip_on_launch": true, "cidr_block": "10.1.2.0/24", "tags": {"team": "core"}},
+        "after": null
+      }
+    }
+  ]
+}

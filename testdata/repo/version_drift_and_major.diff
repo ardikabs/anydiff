@@ -1,0 +1,58 @@
+diff --git a/go.mod b/go.mod
+index 1111111..2222222 100644
+--- a/go.mod
++++ b/go.mod
+@@ -1,9 +1,9 @@
+ module github.com/acme/payments
+ 
+-go 1.24
++go 1.26
+ 
+ require (
+-	github.com/gin-gonic/gin v1.9.1
+-	github.com/stretchr/testify v1.9.0
+-	golang.org/x/sys v0.18.0 // indirect
++	github.com/gin-gonic/gin v2.0.0
++	github.com/stretchr/testify v1.8.4
++	golang.org/x/sys v1.0.0 // indirect
+ )
+diff --git a/Dockerfile b/Dockerfile
+index 3333333..4444444 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -1,8 +1,8 @@
+-FROM golang:1.23 AS builder
++FROM golang:1.24 AS builder
+ WORKDIR /src
+ COPY . .
+ RUN go build -o /out/app ./cmd/app
+ 
+-FROM alpine:3.19
++FROM alpine:latest
+ COPY --from=builder /out/app /usr/local/bin/app
+ ENTRYPOINT ["/usr/local/bin/app"]
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 5555555..6666666 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -8,7 +8,7 @@ jobs:
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@main
+       - uses: actions/setup-go@v5
+         with:
+-          go-version: '1.22'
++          go-version: '1.23'
+       - run: go test ./...
+diff --git a/package-lock.json b/package-lock.json
+index 7777777..8888888 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -12,6 +12,6 @@
+       "version": "1.0.0",
+       "packages": {
+         "": {
+-          "version": "1.0.0"
++          "version": "1.0.1"
+         }
+       }

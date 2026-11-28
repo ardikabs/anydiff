@@ -1,0 +1,76 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.9.8",
+  "prior_state": {
+    "format_version": "1.0",
+    "terraform_version": "1.9.8",
+    "values": {
+      "root_module": {
+        "child_modules": [
+          {"address": "module.network"}
+        ]
+      }
+    }
+  },
+  "resource_changes": [
+    {
+      "address": "module.network.aws_subnet.app[0]",
+      "module_address": "module.network",
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "app",
+      "index": 0,
+      "change": {
+        "actions": ["no-op"],
+        "before": {"vpc_id": "vpc-1", "cidr_block": "10.2.0.0/24", "availability_zone": "us-east-1a"},
+        "after": {"vpc_id": "vpc-1", "cidr_block": "10.2.0.0/24", "availability_zone": "us-east-1a"}
+      }
+    },
+    {
+      "address": "module.network.aws_subnet.app[1]",
+      "module_address": "module.network",
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "app",
+      "index": 1,
+      "action_reason": "replace_because_cannot_update",
+      "change": {
+        "actions": ["delete", "create"],
+        "replace_paths": [["cidr_block"]],
+        "before": {"vpc_id": "vpc-1", "cidr_block": "10.2.10.0/24", "availability_zone": "us-east-1b", "id": "sub-10"},
+        "after": {"vpc_id": "vpc-1", "cidr_block": "10.2.1.0/24", "availability_zone": "us-east-1a", "id": null},
+        "after_unknown": {"id": true}
+      }
+    },
+    {
+      "address": "module.network.aws_subnet.app[2]",
+      "module_address": "module.network",
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "app",
+      "index": 2,
+      "action_reason": "replace_because_cannot_update",
+      "change": {
+        "actions": ["delete", "create"],
+        "replace_paths": [["cidr_block"]],
+        "before": {"vpc_id": "vpc-1", "cidr_block": "10.2.20.0/24", "availability_zone": "us-east-1c", "id": "sub-20"},
+        "after": {"vpc_id": "vpc-1", "cidr_block": "10.2.10.0/24", "availability_zone": "us-east-1b", "id": null},
+        "after_unknown": {"id": true}
+      }
+    },
+    {
+      "address": "module.network.aws_subnet.app[3]",
+      "module_address": "module.network",
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "app",
+      "index": 3,
+      "change": {
+        "actions": ["create"],
+        "before": null,
+        "after": {"vpc_id": "vpc-1", "cidr_block": "10.2.20.0/24", "availability_zone": "us-east-1c", "id": null},
+        "after_unknown": {"id": true}
+      }
+    }
+  ]
+}

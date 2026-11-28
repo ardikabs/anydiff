@@ -1,0 +1,105 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.8.3",
+  "opentofu_version": "1.8.3",
+  "encryption": {
+    "state": {
+      "method": "aes_gcm"
+    }
+  },
+  "prior_state": {
+    "format_version": "1.0",
+    "terraform_version": "1.8.3",
+    "values": {
+      "root_module": {
+        "child_modules": [
+          {"address": "module.app"}
+        ]
+      }
+    }
+  },
+  "configuration": {
+    "root_module": {
+      "module_calls": {
+        "k8s": {
+          "source": "registry.opentofu.org/corp/eks-workload/kubernetes",
+          "version_constraint": "~> 1.5.0"
+        },
+        "app": {
+          "source": "./modules/app"
+        }
+      }
+    }
+  },
+  "resource_changes": [
+    {
+      "address": "module.app.ephemeral.vault_kv_secret_v2.session",
+      "module_address": "module.app",
+      "mode": "ephemeral",
+      "type": "vault_kv_secret_v2",
+      "name": "session",
+      "provider_name": "registry.opentofu.org/hashicorp/vault",
+      "change": {
+        "actions": ["open"],
+        "before": null,
+        "after": null,
+        "after_unknown": true
+      }
+    },
+    {
+      "address": "module.app.data.aws_caller_identity.current",
+      "module_address": "module.app",
+      "mode": "data",
+      "type": "aws_caller_identity",
+      "name": "current",
+      "provider_name": "registry.opentofu.org/hashicorp/aws",
+      "change": {
+        "actions": ["read"],
+        "before": null,
+        "after": null,
+        "after_unknown": true
+      }
+    },
+    {
+      "address": "module.k8s.kubernetes_persistent_volume_claim.uploads",
+      "module_address": "module.k8s",
+      "mode": "managed",
+      "type": "kubernetes_persistent_volume_claim",
+      "name": "uploads",
+      "provider_name": "registry.opentofu.org/hashicorp/kubernetes",
+      "custom_tofu_attr": {"kept_ignored": true},
+      "change": {
+        "actions": ["create"],
+        "before": null,
+        "after": {"metadata": [{"name": "uploads-pvc"}]},
+        "after_unknown": {"id": true}
+      }
+    },
+    {
+      "address": "module.app.aws_iam_role.worker",
+      "module_address": "module.app",
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "worker",
+      "provider_name": "registry.opentofu.org/hashicorp/aws",
+      "change": {
+        "actions": ["update"],
+        "before": {"name": "worker", "assume_role_policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"Assume\",\"Effect\":\"Allow\",\"Action\":\"sts:AssumeRole\"}]}"},
+        "after": {"name": "worker", "assume_role_policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"Assume\",\"Effect\":\"Allow\",\"Action\":\"sts:AssumeRoleWithWebIdentity\"}]}"}
+      }
+    },
+    {
+      "address": "module.app.aws_sqs_queue.old_events",
+      "module_address": "module.app",
+      "mode": "managed",
+      "type": "aws_sqs_queue",
+      "name": "old_events",
+      "provider_name": "registry.opentofu.org/hashicorp/aws",
+      "change": {
+        "actions": ["forget"],
+        "before": {"name": "old-events-queue"},
+        "after": null
+      }
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+# Compiled binaries & release artifacts
+/anydiff
+/anydiff-*
+/bin/
+/dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Go build, test, coverage & workspace files
+.coverage/
+*.test
+*.out
+coverage.txt
+coverage.html
+*.prof
+*.pprof
+go.work
+go.work.sum
+
+# Local Terraform / OpenTofu plans & state (synthetic fixtures live in testdata/)
+.terraform/
+*.tfplan
+*.tfstate
+*.tfstate.*
+plan.json
+*.plan.json
+
+# Local config & environment overrides
+.anydiff.local.yaml
+.env
+.env.*
+
+# Logs & temporary files
+*.log
+/tmp/
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~

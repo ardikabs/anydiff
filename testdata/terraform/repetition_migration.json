@@ -1,0 +1,73 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.9.8",
+  "prior_state": {
+    "format_version": "1.0",
+    "terraform_version": "1.9.8",
+    "values": {
+      "root_module": {
+        "child_modules": [
+          {"address": "module.network"}
+        ]
+      }
+    }
+  },
+  "resource_changes": [
+    {
+      "address": "module.network.aws_subnet.isolated[0]",
+      "module_address": "module.network",
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "isolated",
+      "index": 0,
+      "action_reason": "delete_because_wrong_repetition",
+      "change": {
+        "actions": ["delete"],
+        "before": {"vpc_id": "vpc-1", "cidr_block": "10.9.0.0/24", "availability_zone": "us-east-1a"},
+        "after": null
+      }
+    },
+    {
+      "address": "module.network.aws_subnet.isolated[1]",
+      "module_address": "module.network",
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "isolated",
+      "index": 1,
+      "action_reason": "delete_because_wrong_repetition",
+      "change": {
+        "actions": ["delete"],
+        "before": {"vpc_id": "vpc-1", "cidr_block": "10.9.1.0/24", "availability_zone": "us-east-1b"},
+        "after": null
+      }
+    },
+    {
+      "address": "module.network.aws_subnet.isolated[\"az1\"]",
+      "module_address": "module.network",
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "isolated",
+      "index": "az1",
+      "change": {
+        "actions": ["create"],
+        "before": null,
+        "after": {"vpc_id": "vpc-1", "cidr_block": "10.9.0.0/24", "availability_zone": "us-east-1a"},
+        "after_unknown": {"id": true}
+      }
+    },
+    {
+      "address": "module.network.aws_subnet.isolated[\"az2\"]",
+      "module_address": "module.network",
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "isolated",
+      "index": "az2",
+      "change": {
+        "actions": ["create"],
+        "before": null,
+        "after": {"vpc_id": "vpc-1", "cidr_block": "10.9.1.0/24", "availability_zone": "us-east-1b"},
+        "after_unknown": {"id": true}
+      }
+    }
+  ]
+}

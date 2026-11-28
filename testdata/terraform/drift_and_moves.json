@@ -1,0 +1,120 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.9.8",
+  "prior_state": {
+    "format_version": "1.0",
+    "terraform_version": "1.9.8",
+    "values": {
+      "root_module": {
+        "child_modules": [
+          {"address": "module.app"},
+          {"address": "module.network"},
+          {"address": "module.legacy"}
+        ]
+      }
+    }
+  },
+  "resource_drift": [
+    {
+      "address": "module.app.aws_security_group.web",
+      "module_address": "module.app",
+      "mode": "managed",
+      "type": "aws_security_group",
+      "name": "web",
+      "change": {
+        "actions": ["update"],
+        "before": {
+          "name": "web-sg",
+          "ingress": [{"from_port": 443, "to_port": 443}]
+        },
+        "after": {
+          "name": "web-sg",
+          "ingress": [{"from_port": 443, "to_port": 443}, {"from_port": 22, "to_port": 22}]
+        }
+      }
+    }
+  ],
+  "resource_changes": [
+    {
+      "address": "module.app.aws_iam_role.jobs_worker",
+      "previous_address": "module.app.aws_iam_role.worker",
+      "module_address": "module.app",
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "jobs_worker",
+      "change": {
+        "actions": ["no-op"],
+        "before": {"name": "worker"},
+        "after": {"name": "worker"}
+      }
+    },
+    {
+      "address": "module.app.aws_instance.api",
+      "previous_address": "module.app.aws_instance.web",
+      "module_address": "module.app",
+      "mode": "managed",
+      "type": "aws_instance",
+      "name": "api",
+      "change": {
+        "actions": ["update"],
+        "before": {"instance_type": "t3.micro"},
+        "after": {"instance_type": "t3.small"}
+      }
+    },
+    {
+      "address": "module.legacy.aws_s3_bucket.retired",
+      "module_address": "module.legacy",
+      "mode": "managed",
+      "type": "aws_s3_bucket",
+      "name": "retired",
+      "action_reason": "delete_because_no_resource_config",
+      "change": {
+        "actions": ["delete"],
+        "before": {"bucket": "corp-retired-data"},
+        "after": null
+      }
+    },
+    {"address": "module.network.aws_route.private[\"r01\"]", "module_address": "module.network", "mode": "managed", "type": "aws_route", "name": "private", "index": "r01", "change": {"actions": ["create"], "before": null, "after": {"destination_cidr_block": "10.1.0.0/16"}}},
+    {"address": "module.network.aws_route.private[\"r02\"]", "module_address": "module.network", "mode": "managed", "type": "aws_route", "name": "private", "index": "r02", "change": {"actions": ["create"], "before": null, "after": {"destination_cidr_block": "10.2.0.0/16"}}},
+    {"address": "module.network.aws_route.private[\"r03\"]", "module_address": "module.network", "mode": "managed", "type": "aws_route", "name": "private", "index": "r03", "change": {"actions": ["create"], "before": null, "after": {"destination_cidr_block": "10.3.0.0/16"}}},
+    {"address": "module.network.aws_route.private[\"r04\"]", "module_address": "module.network", "mode": "managed", "type": "aws_route", "name": "private", "index": "r04", "change": {"actions": ["create"], "before": null, "after": {"destination_cidr_block": "10.4.0.0/16"}}},
+    {"address": "module.network.aws_route.private[\"r05\"]", "module_address": "module.network", "mode": "managed", "type": "aws_route", "name": "private", "index": "r05", "change": {"actions": ["create"], "before": null, "after": {"destination_cidr_block": "10.5.0.0/16"}}},
+    {"address": "module.network.aws_route.private[\"r06\"]", "module_address": "module.network", "mode": "managed", "type": "aws_route", "name": "private", "index": "r06", "change": {"actions": ["create"], "before": null, "after": {"destination_cidr_block": "10.6.0.0/16"}}},
+    {"address": "module.network.aws_route.private[\"r07\"]", "module_address": "module.network", "mode": "managed", "type": "aws_route", "name": "private", "index": "r07", "change": {"actions": ["create"], "before": null, "after": {"destination_cidr_block": "10.7.0.0/16"}}},
+    {"address": "module.network.aws_route.private[\"r08\"]", "module_address": "module.network", "mode": "managed", "type": "aws_route", "name": "private", "index": "r08", "change": {"actions": ["create"], "before": null, "after": {"destination_cidr_block": "10.8.0.0/16"}}},
+    {"address": "module.network.aws_route.private[\"r09\"]", "module_address": "module.network", "mode": "managed", "type": "aws_route", "name": "private", "index": "r09", "change": {"actions": ["create"], "before": null, "after": {"destination_cidr_block": "10.9.0.0/16"}}},
+    {"address": "module.network.aws_route.private[\"r10\"]", "module_address": "module.network", "mode": "managed", "type": "aws_route", "name": "private", "index": "r10", "change": {"actions": ["create"], "before": null, "after": {"destination_cidr_block": "10.10.0.0/16"}}},
+    {"address": "module.network.aws_route.private[\"r11\"]", "module_address": "module.network", "mode": "managed", "type": "aws_route", "name": "private", "index": "r11", "change": {"actions": ["create"], "before": null, "after": {"destination_cidr_block": "10.11.0.0/16"}}},
+    {"address": "module.network.aws_route.private[\"r12\"]", "module_address": "module.network", "mode": "managed", "type": "aws_route", "name": "private", "index": "r12", "change": {"actions": ["create"], "before": null, "after": {"destination_cidr_block": "10.12.0.0/16"}}},
+    {"address": "module.network.aws_route.private[\"r13\"]", "module_address": "module.network", "mode": "managed", "type": "aws_route", "name": "private", "index": "r13", "change": {"actions": ["create"], "before": null, "after": {"destination_cidr_block": "10.13.0.0/16"}}},
+    {"address": "module.network.aws_route.private[\"r14\"]", "module_address": "module.network", "mode": "managed", "type": "aws_route", "name": "private", "index": "r14", "change": {"actions": ["create"], "before": null, "after": {"destination_cidr_block": "10.14.0.0/16"}}},
+    {"address": "module.network.aws_route.private[\"r15\"]", "module_address": "module.network", "mode": "managed", "type": "aws_route", "name": "private", "index": "r15", "change": {"actions": ["create"], "before": null, "after": {"destination_cidr_block": "10.15.0.0/16"}}},
+    {"address": "module.network.aws_route.private[\"r16\"]", "module_address": "module.network", "mode": "managed", "type": "aws_route", "name": "private", "index": "r16", "change": {"actions": ["create"], "before": null, "after": {"destination_cidr_block": "10.16.0.0/16"}}},
+    {"address": "module.network.aws_route.private[\"r17\"]", "module_address": "module.network", "mode": "managed", "type": "aws_route", "name": "private", "index": "r17", "change": {"actions": ["create"], "before": null, "after": {"destination_cidr_block": "10.17.0.0/16"}}},
+    {"address": "module.network.aws_route.private[\"r18\"]", "module_address": "module.network", "mode": "managed", "type": "aws_route", "name": "private", "index": "r18", "change": {"actions": ["create"], "before": null, "after": {"destination_cidr_block": "10.18.0.0/16"}}},
+    {"address": "module.network.aws_route.private[\"r19\"]", "module_address": "module.network", "mode": "managed", "type": "aws_route", "name": "private", "index": "r19", "change": {"actions": ["create"], "before": null, "after": {"destination_cidr_block": "10.19.0.0/16"}}},
+    {"address": "module.network.aws_route.private[\"r20\"]", "module_address": "module.network", "mode": "managed", "type": "aws_route", "name": "private", "index": "r20", "change": {"actions": ["create"], "before": null, "after": {"destination_cidr_block": "10.20.0.0/16"}}}
+  ],
+  "output_changes": {
+    "legacy_endpoint": {
+      "actions": ["delete"],
+      "before": "https://legacy.example.com",
+      "after": null,
+      "before_sensitive": false,
+      "after_sensitive": false
+    }
+  },
+  "checks": [
+    {
+      "address": {"to_display": "check.tls_cert_expiry", "kind": "check", "name": "tls_cert_expiry"},
+      "status": "fail",
+      "instances": [
+        {
+          "address": {"to_display": "check.tls_cert_expiry"},
+          "status": "fail",
+          "problems": [{"message": "Certificate expires in less than 14 days."}]
+        }
+      ]
+    }
+  ]
+}

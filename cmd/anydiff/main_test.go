@@ -1,0 +1,511 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestTopLevelDispatchHelpVersionAndSubcommands(t *testing.T) {
+	for _, helpArgs := range [][]string{{"--help"}, {"-h"}, {"help"}} {
+		var stdout, stderr bytes.Buffer
+		code := run(helpArgs, strings.NewReader(""), &stdout, &stderr)
+		if code != 0 || stderr.Len() != 0 {
+			t.Fatalf("args %v: expected exit 0 and empty stderr, got code=%d stderr=%q", helpArgs, code, stderr.String())
+		}
+		out := stdout.String()
+		if !strings.Contains(out, "tf") || !strings.Contains(out, "k8s") || !strings.Contains(out, "repo") {
+			t.Fatalf("expected subcommands tf, k8s, repo in help output:\n%s", out)
+		}
+	}
+
+	// --version -> exit 0 with version on stdout.
+	{
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{"--version"}, strings.NewReader(""), &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "anydiff version") {
+			t.Fatalf("expected exit 0 and version string, code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		}
+	}
+
+	// No args -> exit 1 with usage on stderr.
+	var stdout, stderr bytes.Buffer
+	if code := run(nil, strings.NewReader(""), &stdout, &stderr); code != 1 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "USAGE:") {
+		t.Fatalf("expected exit 1 and usage on stderr for empty args, code=%d stderr=%q", code, stderr.String())
+	}
+
+	// Unknown subcommand -> exit 1 with error on stderr.
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"bogus"}, strings.NewReader(""), &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), `unknown subcommand "bogus"`) {
+		t.Fatalf("expected unknown subcommand error, code=%d stderr=%q", code, stderr.String())
+	}
+
+	// Subcommand help for tf, k8s, repo.
+	for _, sub := range []string{"tf", "k8s", "repo"} {
+		stdout.Reset()
+		stderr.Reset()
+		if code := run([]string{sub, "--help"}, strings.NewReader(""), &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "anydiff "+sub) {
+			t.Fatalf("expected exit 0 help for %s --help, code=%d stdout=%q stderr=%q", sub, code, stdout.String(), stderr.String())
+		}
+	}
+}
+
+func TestCLIK8sAndRepoSubcommandsEndToEnd(t *testing.T) {
+	// 1. anydiff k8s snapshot mode (JSON + CRITICAL fail-on exit 2).
+	{
+		var stdout, stderr bytes.Buffer
+		code := run(
+			[]string{"k8s", "-i", "../../testdata/k8s/snapshot_risks.yaml", "-f", "json", "--fail-on", "CRITICAL"},
+			strings.NewReader(""),
+			&stdout,
+			&stderr,
+		)
+		if code != 2 || stderr.Len() != 0 {
+			t.Fatalf("expected k8s snapshot exit 2, got code=%d stderr=%q", code, stderr.String())
+		}
+		var parsed map[string]any
+		if err := json.Unmarshal(stdout.Bytes(), &parsed); err != nil {
+			t.Fatalf("invalid k8s JSON output: %v", err)
+		}
+		if parsed["adapter"] != "kubernetes" || parsed["schema_version"] != "1" {
+			t.Fatalf("unexpected k8s envelope: %+v", parsed)
+		}
+	}
+
+	// 2. anydiff k8s diff mode (--base + --input, Markdown with Anomaly Glossary).
+	{
+		var stdout, stderr bytes.Buffer
+		code := run(
+			[]string{"k8s", "--base", "../../testdata/k8s/diff_base.yaml", "--input", "../../testdata/k8s/diff_head.yaml", "-f", "markdown"},
+			strings.NewReader(""),
+			&stdout,
+			&stderr,
+		)
+		if code != 0 || stderr.Len() != 0 {
+			t.Fatalf("expected k8s diff exit 0, got code=%d stderr=%q", code, stderr.String())
+		}
+		md := stdout.String()
+		if !strings.Contains(md, "# anydiff Summary (kubernetes)") ||
+			!strings.Contains(md, "K8S_IMMUTABLE_FIELD_CHANGE") ||
+			!strings.Contains(md, "### Anomaly Glossary") {
+			t.Fatalf("unexpected k8s diff markdown:\n%s", md)
+		}
+	}
+
+	// 3. anydiff repo unified git diff (JSON + CRITICAL secret fail-on exit 2, Markdown).
+	{
+		var stdout, stderr bytes.Buffer
+		code := run(
+			[]string{"repo", "-i", "../../testdata/repo/secret_and_collapsing.diff", "--fail-on", "CRITICAL"},
+			strings.NewReader(""),
+			&stdout,
+			&stderr,
+		)
+		if code != 2 || stderr.Len() != 0 {
+			t.Fatalf("expected repo secret diff exit 2, got code=%d stderr=%q", code, stderr.String())
+		}
+		var parsed map[string]any
+		if err := json.Unmarshal(stdout.Bytes(), &parsed); err != nil {
+			t.Fatalf("invalid repo JSON output: %v", err)
+		}
+		if parsed["adapter"] != "repo" || parsed["schema_version"] != "1" {
+			t.Fatalf("unexpected repo envelope: %+v", parsed)
+		}
+	}
+
+	{
+		var stdout, stderr bytes.Buffer
+		code := run(
+			[]string{"repo", "-i", "../../testdata/repo/version_drift_and_major.diff", "-f", "markdown"},
+			strings.NewReader(""),
+			&stdout,
+			&stderr,
+		)
+		if code != 0 || stderr.Len() != 0 {
+			t.Fatalf("expected repo version diff exit 0, got code=%d stderr=%q", code, stderr.String())
+		}
+		md := stdout.String()
+		if !strings.Contains(md, "# anydiff Summary (repo)") ||
+			!strings.Contains(md, "REPO_MAJOR_VERSION_BUMP") ||
+			!strings.Contains(md, "### Anomaly Glossary") {
+			t.Fatalf("unexpected repo markdown:\n%s", md)
+		}
+	}
+}
+
+func TestCLIFileInputAndFailOnExitCodes(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"tf", "--input", "../../testdata/terraform/import_and_forget.json", "--format", "json"}, strings.NewReader(""), &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("expected exit code 0, got %d, stderr=%s", code, stderr.String())
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("expected empty stderr, got %s", stderr.String())
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal(stdout.Bytes(), &parsed); err != nil {
+		t.Fatalf("invalid JSON on stdout: %v", err)
+	}
+	if parsed["schema_version"] != "1" || parsed["adapter"] != "terraform" {
+		t.Fatalf("expected schema_version=1 and adapter=terraform, got %+v", parsed)
+	}
+
+	// Breach --fail-on CRITICAL -> exit code 2, valid JSON still written to stdout.
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"tf", "-i", "../../testdata/terraform/import_and_forget.json", "-f", "json", "--fail-on", "CRITICAL"}, strings.NewReader(""), &stdout, &stderr)
+	if code != 2 {
+		t.Fatalf("expected exit code 2 on CRITICAL breach, got %d, stderr=%s", code, stderr.String())
+	}
+	if stdout.Len() == 0 {
+		t.Fatal("expected JSON digest on stdout even when --fail-on breaches")
+	}
+
+	// Below threshold (HIGH threshold when only MEDIUM/LOW exist) -> exit code 0.
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"tf", "-i", "../../testdata/terraform/sensitive_redaction.json", "--fail-on", "CRITICAL"}, strings.NewReader(""), &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("expected exit code 0 when no CRITICAL anomaly exists, got %d", code)
+	}
+}
+
+func TestCLIStdinVerboseDiffsAndErrors(t *testing.T) {
+	stdinPlan := `{
+		"format_version": "1.2",
+		"terraform_version": "1.9.8",
+		"resource_changes": [
+			{
+				"address": "module.app.aws_instance.web",
+				"module_address": "module.app",
+				"mode": "managed",
+				"type": "aws_instance",
+				"name": "web",
+				"change": {
+					"actions": ["update"],
+					"before": {"instance_type": "t3.micro"},
+					"after": {"instance_type": "t3.small"}
+				}
+			}
+		]
+	}`
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"tf", "--verbose-diffs"}, strings.NewReader(stdinPlan), &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("expected exit code 0, got %d, stderr=%s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), `"t3.small"`) {
+		t.Fatalf("expected --verbose-diffs to include full diff values, got %s", stdout.String())
+	}
+
+	// Invalid --fail-on -> exit code 1 on stderr, nothing on stdout.
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"tf", "--fail-on", "BOGUS"}, strings.NewReader(stdinPlan), &stdout, &stderr)
+	if code != 1 {
+		t.Fatalf("expected exit code 1, got %d", code)
+	}
+	if stdout.Len() != 0 || stderr.Len() == 0 {
+		t.Fatalf("expected error on stderr and empty stdout, stdout=%q stderr=%q", stdout.String(), stderr.String())
+	}
+
+	// Unsupported format -> exit code 1 on stderr.
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"tf", "-f", "xml"}, strings.NewReader(stdinPlan), &stdout, &stderr)
+	if code != 1 || stdout.Len() != 0 || stderr.Len() == 0 {
+		t.Fatalf("expected exit code 1 for unsupported format, code=%d stderr=%q", code, stderr.String())
+	}
+}
+
+func TestCLIConfigFlagPrecedenceAndCollapseThreshold(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), ".anydiff.yaml")
+	cfgYAML := `
+thresholds:
+  collapse_count: 5
+anomalies:
+  severity_overrides:
+    STANDALONE_NEW_RESOURCE: CRITICAL
+`
+	if err := os.WriteFile(cfgPath, []byte(cfgYAML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Config overrides STANDALONE_NEW_RESOURCE -> CRITICAL, so --fail-on CRITICAL returns exit 2.
+	var stdout, stderr bytes.Buffer
+	code := run(
+		[]string{"tf", "-i", "../../testdata/terraform/fresh_vs_existing_module.json", "-c", cfgPath, "--fail-on", "CRITICAL"},
+		strings.NewReader(""),
+		&stdout,
+		&stderr,
+	)
+	if code != 2 {
+		t.Fatalf("expected exit 2 from overridden CRITICAL anomaly, got %d stderr=%s", code, stderr.String())
+	}
+
+	// Explicit --collapse-threshold overrides .anydiff.yaml's collapse_count (5 -> 100 disables collapse on 20 routes).
+	stdout.Reset()
+	stderr.Reset()
+	code = run(
+		[]string{"tf", "-i", "../../testdata/terraform/drift_and_moves.json", "--config", cfgPath, "--collapse-threshold", "100"},
+		strings.NewReader(""),
+		&stdout,
+		&stderr,
+	)
+	if code != 0 {
+		t.Fatalf("expected exit 0, got %d stderr=%s", code, stderr.String())
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal(stdout.Bytes(), &parsed); err != nil {
+		t.Fatalf("invalid json: %v", err)
+	}
+	creations := parsed["changes"].(map[string]any)["creations"].(map[string]any)
+	additions := creations["existing_module_additions"].([]any)
+	if len(additions) != 20 {
+		t.Fatalf("expected --collapse-threshold 100 to override config and keep 20 uncollapsed additions, got %d", len(additions))
+	}
+}
+
+func TestCLIMarkdownFilterAndMaxOutputBytes(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run(
+		[]string{"tf", "-i", "../../testdata/terraform/drift_and_moves.json", "-f", "markdown", "--filter", "module.app"},
+		strings.NewReader(""),
+		&stdout,
+		&stderr,
+	)
+	if code != 0 || stderr.Len() != 0 {
+		t.Fatalf("expected exit 0, got %d stderr=%s", code, stderr.String())
+	}
+	md := stdout.String()
+	if !strings.Contains(md, "# anydiff Summary (terraform)") || !strings.Contains(md, "module.app.aws_instance.api") {
+		t.Fatalf("unexpected filtered markdown output:\n%s", md)
+	}
+	if strings.Contains(md, "aws_s3_bucket.retired") {
+		t.Fatalf("expected filtered markdown to exclude module.legacy:\n%s", md)
+	}
+
+	// Verify --max-output-bytes truncates while preserving anomalies and metadata.truncated=true.
+	cfgPath := filepath.Join(t.TempDir(), ".anydiff.yaml")
+	if err := os.WriteFile(cfgPath, []byte("thresholds:\n  max_output_bytes: 50000\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	code = run(
+		[]string{"tf", "-i", "../../testdata/terraform/import_and_forget.json", "-c", cfgPath, "--max-output-bytes", "2200"},
+		strings.NewReader(""),
+		&stdout,
+		&stderr,
+	)
+	if code != 0 {
+		t.Fatalf("expected exit 0, got %d stderr=%s", code, stderr.String())
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal(stdout.Bytes(), &parsed); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+	meta := parsed["metadata"].(map[string]any)
+	if meta["truncated"] != true || meta["omitted_count"].(float64) <= 0 {
+		t.Fatalf("expected truncated metadata with omitted_count > 0, got %+v", meta)
+	}
+	anoms := parsed["anomalies"].([]any)
+	if len(anoms) == 0 {
+		t.Fatal("expected anomalies preserved under --max-output-bytes truncation")
+	}
+
+	// Invalid negative --max-output-bytes -> exit 1.
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"tf", "-i", "../../testdata/terraform/import_and_forget.json", "--max-output-bytes", "-5"}, strings.NewReader(""), &stdout, &stderr)
+	if code != 1 || stderr.Len() == 0 {
+		t.Fatalf("expected exit 1 for negative --max-output-bytes, got %d", code)
+	}
+}
+
+func TestCLIHooksExprExecGateAndAllSixStagesEndToEnd(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), ".anydiff.yaml")
+	cfgYAML := `
+hooks:
+  post_analyze:
+    - name: unpinned-git-expr
+      adapter: tf
+      type: expr
+      when: 'any(data.digest.changes.creations.fresh_modules, {.source startsWith "git::" && !(.source contains "?ref=")})'
+      emit_anomaly:
+        code: UNPINNED_MODULE_SOURCE
+        severity: CRITICAL
+        title: "Unpinned Git Module Source"
+        description: "Module source uses git:: without an immutable ?ref= tag or SHA."
+        summary: "Git module source missing ?ref="
+    - name: k8s-ignored-hook
+      adapter: k8s
+      type: exec
+      command: ["sh", "-c", "exit 99"]
+    - name: config-exec-hook
+      type: exec
+      command: ["sh", "-c", "cat >/dev/null && printf '{\"action\":\"continue\",\"anomalies\":[{\"code\":\"EXEC_CFG_HOOK\",\"severity\":\"HIGH\",\"address\":\"module.a\",\"summary\":\"from cfg exec\"}]}'"]
+`
+	if err := os.WriteFile(cfgPath, []byte(cfgYAML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	planJSON := `{
+		"format_version": "1.2",
+		"terraform_version": "1.9.8",
+		"configuration": {
+			"root_module": {
+				"module_calls": {
+					"unpinned": {"source": "git::https://example.com/mod.git"}
+				}
+			}
+		},
+		"resource_changes": [
+			{
+				"address": "module.unpinned.aws_instance.app",
+				"module_address": "module.unpinned",
+				"mode": "managed",
+				"type": "aws_instance",
+				"name": "app",
+				"change": {"actions": ["create"], "before": null, "after": {"ami": "ami-1"}}
+			}
+		]
+	}`
+
+	// 1. Without --enable-hooks: config expr hook executes (triggers CRITICAL -> exit 2),
+	//    while config exec hook is skipped with warning on stderr.
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"tf", "-c", cfgPath, "--fail-on", "CRITICAL"}, strings.NewReader(planJSON), &stdout, &stderr)
+	if code != 2 {
+		t.Fatalf("expected exit 2 from expr CRITICAL anomaly, got %d stderr=%s", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "skipping config exec hook") {
+		t.Fatalf("expected stderr warning for skipped config exec hook, got %q", stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "UNPINNED_MODULE_SOURCE") || strings.Contains(stdout.String(), "EXEC_CFG_HOOK") {
+		t.Fatalf("unexpected stdout with disabled config exec hook: %s", stdout.String())
+	}
+	if !strings.Contains(stdout.String(), `"anomaly_glossary"`) || !strings.Contains(stdout.String(), `"Unpinned Git Module Source"`) {
+		t.Fatalf("expected expr emit_anomaly title/description in anomaly_glossary: %s", stdout.String())
+	}
+
+	// Verify Markdown output from expr hook includes ### Anomaly Glossary.
+	var mdOut, mdErr bytes.Buffer
+	mdCode := run([]string{"tf", "-c", cfgPath, "-f", "markdown"}, strings.NewReader(planJSON), &mdOut, &mdErr)
+	if mdCode != 0 || !strings.Contains(mdOut.String(), "### Anomaly Glossary") ||
+		!strings.Contains(mdOut.String(), "**UNPINNED_MODULE_SOURCE** *(Unpinned Git Module Source — `hook:unpinned-git-expr`)*") {
+		t.Fatalf("expected Markdown Anomaly Glossary from expr hook, code=%d out=\n%s", mdCode, mdOut.String())
+	}
+
+	// 2. With --enable-hooks: config exec hook executes too (while k8s-ignored-hook is skipped).
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"tf", "-c", cfgPath, "--enable-hooks", "--fail-on", "HIGH"}, strings.NewReader(planJSON), &stdout, &stderr)
+	if code != 2 {
+		t.Fatalf("expected exit 2, got %d stderr=%s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "EXEC_CFG_HOOK") {
+		t.Fatalf("expected EXEC_CFG_HOOK when --enable-hooks passed, got %s", stdout.String())
+	}
+
+	// 3. Ad-hoc CLI --hook works without --enable-hooks, supports pre_render + post_render wrapping and meta propagation.
+	stdout.Reset()
+	stderr.Reset()
+	preRenderCmd := `pre_render=sh -c 'cat >/dev/null && printf "{\"action\":\"continue\",\"meta\":{\"pre_render_seen\":true},\"anomalies\":[{\"code\":\"PRE_RENDER_ANOM\",\"severity\":\"HIGH\",\"address\":\"module.unpinned\",\"summary\":\"pre render check\"}],\"glossary\":{\"PRE_RENDER_ANOM\":{\"title\":\"Pre-Render Check\",\"description\":\"Custom check at pre_render stage.\"}}}"'`
+	postRenderSh := `post_render=sh -c 'inp=$(cat); case "$inp" in *"\"exit_code\":2"*"\"pre_render_seen\":true"*) printf "{\"action\":\"continue\",\"data\":{\"output\":\"WRAPPED_OK\"}}" ;; *) echo "missing meta/exit_code: $inp" >&2; exit 1 ;; esac'`
+
+	// First test pre_render glossary output without post_render wrapping.
+	var preOut, preErr bytes.Buffer
+	preCode := run([]string{"tf", "--fail-on", "HIGH", "--hook", preRenderCmd}, strings.NewReader(planJSON), &preOut, &preErr)
+	if preCode != 2 || !strings.Contains(preOut.String(), `"PRE_RENDER_ANOM"`) || !strings.Contains(preOut.String(), `"Pre-Render Check"`) {
+		t.Fatalf("expected pre_render glossary in JSON output, code=%d out=%s err=%s", preCode, preOut.String(), preErr.String())
+	}
+
+	code = run([]string{"tf", "--fail-on", "HIGH", "--hook", preRenderCmd, "--hook", postRenderSh}, strings.NewReader(planJSON), &stdout, &stderr)
+	if code != 2 {
+		t.Fatalf("expected exit 2 from pre_render HIGH anomaly, got %d stderr=%s", code, stderr.String())
+	}
+	if stdout.String() != "WRAPPED_OK" {
+		t.Fatalf("expected post_render wrapped output 'WRAPPED_OK', got %q (stderr=%s)", stdout.String(), stderr.String())
+	}
+
+	// 4. Hook action: "abort" exits with code 1 and error on stderr.
+	stdout.Reset()
+	stderr.Reset()
+	abortHook := `post_analyze=sh -c 'cat >/dev/null && printf "{\"action\":\"abort\",\"message\":\"policy rejected\"}"'`
+	code = run([]string{"tf", "--hook", abortHook}, strings.NewReader(planJSON), &stdout, &stderr)
+	if code != 1 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "policy rejected") {
+		t.Fatalf("expected abort exit 1 with empty stdout and stderr message, code=%d stdout=%q stderr=%q",
+			code, stdout.String(), stderr.String())
+	}
+}
+
+func TestExampleRulePacksCompileAndExecute(t *testing.T) {
+	cases := []struct {
+		name      string
+		args      []string
+		wantCode  string
+		wantTitle string
+	}{
+		{
+			name:      "terraform-custom-rules-fresh-module",
+			args:      []string{"tf", "-i", "../../testdata/terraform/fresh_vs_existing_module.json", "-c", "../../rules/terraform.yaml", "-f", "markdown"},
+			wantCode:  "HIGH_RISK_FRESH_MODULE_REVIEW",
+			wantTitle: "High-Risk Fresh Module Provisioning",
+		},
+		{
+			name:      "terraform-custom-rules-wildcard-iam",
+			args:      []string{"tf", "-i", "../../testdata/terraform/embedded_json_policy.json", "-c", "../../rules/terraform.yaml", "-f", "markdown"},
+			wantCode:  "WILDCARD_IAM_POLICY_CHANGE",
+			wantTitle: "Wildcard IAM Policy Escalation",
+		},
+		{
+			name:      "terraform-custom-rules-network-replace",
+			args:      []string{"tf", "-i", "../../testdata/terraform/count_shift_removal.json", "-c", "../../rules/terraform.yaml", "-f", "markdown"},
+			wantCode:  "NETWORK_DESTROY_BEFORE_CREATE",
+			wantTitle: "Network Resource Destroy-Before-Create Replacement",
+		},
+		{
+			name:      "terraform-custom-rules-import-replace",
+			args:      []string{"tf", "-i", "../../testdata/terraform/import_and_forget.json", "-c", "../../rules/terraform.yaml", "-f", "markdown"},
+			wantCode:  "IMPORT_WITH_REPLACEMENT",
+			wantTitle: "Imported Resource Scheduled for Replacement",
+		},
+		{
+			name:      "terraform-custom-rules-secret-rotated",
+			args:      []string{"tf", "-i", "../../testdata/terraform/sensitive_redaction.json", "-c", "../../rules/terraform.yaml", "-f", "markdown"},
+			wantCode:  "SENSITIVE_SECRET_ROTATED",
+			wantTitle: "Sensitive Credential Value Rotated",
+		},
+		{
+			name:      "kubernetes-custom-rules",
+			args:      []string{"k8s", "--base", "../../testdata/k8s/diff_base.yaml", "-i", "../../testdata/k8s/diff_head.yaml", "-c", "../../rules/kubernetes.yaml", "-f", "markdown"},
+			wantCode:  "K8S_SECRET_ROTATED_ALERT",
+			wantTitle: "Kubernetes Secret Modified",
+		},
+		{
+			name:      "repo-custom-rules",
+			args:      []string{"repo", "-i", "../../testdata/repo/version_drift_and_major.diff", "-c", "../../rules/repo.yaml", "-f", "markdown"},
+			wantCode:  "REPO_MULTI_MAJOR_BUMPS",
+			wantTitle: "Multiple Breaking Major Upgrades Bundled",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := run(tc.args, strings.NewReader(""), &stdout, &stderr)
+			if code != 0 || stderr.Len() != 0 {
+				t.Fatalf("%s: expected exit 0 and empty stderr, got code=%d stderr=%q", tc.name, code, stderr.String())
+			}
+			out := stdout.String()
+			if !strings.Contains(out, tc.wantCode) || !strings.Contains(out, tc.wantTitle) {
+				t.Fatalf("%s: expected %q and %q in markdown output:\n%s", tc.name, tc.wantCode, tc.wantTitle, out)
+			}
+		})
+	}
+}

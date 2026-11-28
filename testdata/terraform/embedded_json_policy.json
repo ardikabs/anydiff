@@ -1,0 +1,71 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.9.8",
+  "prior_state": {
+    "format_version": "1.0",
+    "terraform_version": "1.9.8",
+    "values": {
+      "root_module": {
+        "child_modules": [
+          {"address": "module.app"}
+        ]
+      }
+    }
+  },
+  "resource_changes": [
+    {
+      "address": "module.app.aws_iam_role_policy.formatting_only",
+      "module_address": "module.app",
+      "mode": "managed",
+      "type": "aws_iam_role_policy",
+      "name": "formatting_only",
+      "change": {
+        "actions": ["update"],
+        "before": {
+          "name": "fmt-only-policy",
+          "policy": "{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\"Sid\": \"StmtA\", \"Effect\": \"Allow\", \"Action\": \"s3:GetObject\", \"Resource\": \"arn:aws:s3:::bucket/*\"},\n    {\"Effect\": \"Allow\", \"Action\": \"logs:PutLogEvents\", \"Resource\": \"*\"}\n  ]\n}"
+        },
+        "after": {
+          "name": "fmt-only-policy",
+          "policy": "{\"Statement\":[{\"Resource\":\"*\",\"Action\":\"logs:PutLogEvents\",\"Effect\":\"Allow\"},{\"Resource\":\"arn:aws:s3:::bucket/*\",\"Action\":\"s3:GetObject\",\"Effect\":\"Allow\",\"Sid\":\"StmtA\"}],\"Version\":\"2012-10-17\"}"
+        }
+      }
+    },
+    {
+      "address": "module.app.aws_iam_role_policy.worker",
+      "module_address": "module.app",
+      "mode": "managed",
+      "type": "aws_iam_role_policy",
+      "name": "worker",
+      "change": {
+        "actions": ["update"],
+        "before": {
+          "name": "worker-policy",
+          "policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"ReadBuckets\",\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::app/*\"},{\"Sid\":\"Metrics\",\"Effect\":\"Allow\",\"Action\":\"cloudwatch:PutMetricData\",\"Resource\":\"*\"}]}"
+        },
+        "after": {
+          "name": "worker-policy",
+          "policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"Metrics\",\"Effect\":\"Allow\",\"Action\":\"cloudwatch:PutMetricData\",\"Resource\":\"*\"},{\"Sid\":\"AuditLogs\",\"Effect\":\"Allow\",\"Action\":\"logs:CreateLogStream\",\"Resource\":\"*\"},{\"Sid\":\"ReadBuckets\",\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"*\"}]}"
+        }
+      }
+    },
+    {
+      "address": "module.app.aws_iam_role_policy.mixed_attr_update",
+      "module_address": "module.app",
+      "mode": "managed",
+      "type": "aws_iam_role_policy",
+      "name": "mixed_attr_update",
+      "change": {
+        "actions": ["update"],
+        "before": {
+          "name": "mixed-v1",
+          "policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"ReadOnly\",\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"*\"}]}"
+        },
+        "after": {
+          "name": "mixed-v2",
+          "policy": "{\"Statement\":[{\"Action\":\"s3:GetObject\",\"Effect\":\"Allow\",\"Resource\":\"*\",\"Sid\":\"ReadOnly\"}],\"Version\":\"2012-10-17\"}"
+        }
+      }
+    }
+  ]
+}
