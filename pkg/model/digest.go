@@ -11,7 +11,8 @@ import (
 const DigestSchemaVersion = "1"
 
 // AnalyzerVersion identifies the semantic version of anydiff emitted in metadata.
-const AnalyzerVersion = "0.1.0"
+// It may be overridden at build time via -ldflags "-X github.com/ardikabs/anydiff/pkg/model.AnalyzerVersion=...".
+var AnalyzerVersion = "0.1.0"
 
 // Canonical adapter identifiers supported by anydiff.
 const (

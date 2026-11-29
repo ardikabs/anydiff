@@ -7,6 +7,7 @@
 
 BINARY_NAME := anydiff
 VERSION ?= dev
+VERSION_CLEAN := $(patsubst v%,%,$(VERSION))
 COMMIT_HASH := $(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
 
 # Multi-platform static build configuration
@@ -16,7 +17,7 @@ DIST_DIR := dist/$(BINARY_NAME)/$(VERSION)
 # Go configuration
 GOCMD ?= go
 GOBIN ?= $(shell $(GOCMD) env GOPATH)/bin
-LDFLAGS := -ldflags "-s -w"
+LDFLAGS := -ldflags "-s -w -X github.com/ardikabs/anydiff/pkg/model.AnalyzerVersion=$(VERSION_CLEAN)"
 GOLANGCI_VERSION ?= 2.13.2
 
 # Test & coverage configuration
@@ -170,6 +171,7 @@ build: fmt vet ## Build static anydiff binary into bin/anydiff.
 .PHONY: build-dist
 build-dist: fmt vet ## Cross-compile static binaries for darwin/linux (amd64/arm64) into dist/.
 	@echo "$(CYAN)Building release binaries into $(DIST_DIR)...$(RESET)"
+	@rm -rf $(DIST_DIR)
 	@mkdir -p $(DIST_DIR)
 	@for platform in $(PLATFORMS); do \
 		GOOS=$${platform%/*}; \
