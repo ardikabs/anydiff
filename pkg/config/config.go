@@ -21,6 +21,7 @@ type Config struct {
 	SeverityOverrides        map[string]model.Severity
 	IdentityFields           []string
 	StandaloneAllowlist      StandaloneAllowlist
+	Drift                    DriftConfig
 	RiskTiers                RiskTierRules
 	Hooks                    map[string][]HookConfig
 }
@@ -72,6 +73,24 @@ type StandaloneAllowlist struct {
 	AddressPrefixes []string
 }
 
+// DriftConfig controls Terraform out-of-band drift noise filtering.
+type DriftConfig struct {
+	// IgnoreAttributes lists user-defined glob patterns of attribute names, dotted paths,
+	// or resource-type-scoped attributes (e.g. "tags", "*_custom_time", "aws_ecs_service.desired_count")
+	// that are always ignored during out-of-band drift detection, even if configured in HCL.
+	IgnoreAttributes []string
+	// ProviderManagedAttributes lists glob patterns of provider/system-managed read-only
+	// attributes (e.g. "*restorable_time", "last_modified*", "etag", "resource_version")
+	// ignored unless explicitly configured in plan.configuration.
+	ProviderManagedAttributes []string
+	// IgnoreUnconfigured ignores drifted attributes absent from plan.configuration expressions
+	// (unless actively reconciled to a concrete value in plan.resource_changes).
+	IgnoreUnconfigured bool
+	// IgnoreNullToEmpty ignores null <-> empty/zero value normalizations
+	// (null <-> [], {}, false, "", 0), both at top level and nested inside maps/slices.
+	IgnoreNullToEmpty bool
+}
+
 // RiskTierRules defines glob patterns per non-standard risk tier.
 type RiskTierRules struct {
 	Stateful []string
@@ -109,6 +128,47 @@ func Default() *Config {
 			AddressPrefixes: []string{
 				"null_resource.",
 			},
+		},
+		Drift: DriftConfig{
+			IgnoreAttributes: []string{},
+			ProviderManagedAttributes: []string{
+				"id",
+				"arn",
+				"uid",
+				"unique_id",
+				"self_link",
+				"*restorable_time",
+				"last_modified",
+				"last_modified_*",
+				"last_updated",
+				"last_updated_*",
+				"last_sync_time",
+				"last_transition_time",
+				"last_applied_time",
+				"created_at",
+				"updated_at",
+				"modified_at",
+				"create_time",
+				"update_time",
+				"modify_time",
+				"create_date",
+				"modified_date",
+				"creation_timestamp",
+				"deletion_timestamp",
+				"update_timestamp",
+				"modified_timestamp",
+				"etag",
+				"*_etag",
+				"fingerprint",
+				"*_fingerprint",
+				"resource_version",
+				"observed_generation",
+				"metageneration",
+				"generation",
+				"reconciling",
+			},
+			IgnoreUnconfigured: true,
+			IgnoreNullToEmpty:  true,
 		},
 		RiskTiers: RiskTierRules{
 			Stateful: []string{
@@ -183,6 +243,7 @@ type rawConfig struct {
 	Anomalies           *rawAnomalies             `yaml:"anomalies"`
 	IdentityFields      []string                  `yaml:"identity_fields"`
 	StandaloneAllowlist *rawAllowlist             `yaml:"standalone_allowlist"`
+	Drift               *rawDriftConfig           `yaml:"drift"`
 	RiskTiers           *rawRiskTiers             `yaml:"risk_tiers"`
 	Hooks               map[string][]rawHookEntry `yaml:"hooks"`
 }
@@ -229,6 +290,13 @@ type rawAnomalies struct {
 type rawAllowlist struct {
 	ResourceTypes   []string `yaml:"resource_types"`
 	AddressPrefixes []string `yaml:"address_prefixes"`
+}
+
+type rawDriftConfig struct {
+	IgnoreAttributes          []string `yaml:"ignore_attributes"`
+	ProviderManagedAttributes []string `yaml:"provider_managed_attributes"`
+	IgnoreUnconfigured        *bool    `yaml:"ignore_unconfigured"`
+	IgnoreNullToEmpty         *bool    `yaml:"ignore_null_to_empty"`
 }
 
 type rawRiskTiers struct {
@@ -320,6 +388,15 @@ func LoadBytes(data []byte) (*Config, error) {
 		}
 	}
 
+	if raw.Drift != nil {
+		if raw.Drift.IgnoreUnconfigured != nil {
+			cfg.Drift.IgnoreUnconfigured = *raw.Drift.IgnoreUnconfigured
+		}
+		if raw.Drift.IgnoreNullToEmpty != nil {
+			cfg.Drift.IgnoreNullToEmpty = *raw.Drift.IgnoreNullToEmpty
+		}
+	}
+
 	if raw.ReplaceDefaults {
 		if raw.IdentityFields != nil {
 			cfg.IdentityFields = dedupeStrings(raw.IdentityFields)
@@ -327,6 +404,14 @@ func LoadBytes(data []byte) (*Config, error) {
 		if raw.StandaloneAllowlist != nil {
 			cfg.StandaloneAllowlist.ResourceTypes = dedupeStrings(raw.StandaloneAllowlist.ResourceTypes)
 			cfg.StandaloneAllowlist.AddressPrefixes = dedupeStrings(raw.StandaloneAllowlist.AddressPrefixes)
+		}
+		if raw.Drift != nil {
+			if raw.Drift.IgnoreAttributes != nil {
+				cfg.Drift.IgnoreAttributes = dedupeStrings(raw.Drift.IgnoreAttributes)
+			}
+			if raw.Drift.ProviderManagedAttributes != nil {
+				cfg.Drift.ProviderManagedAttributes = dedupeStrings(raw.Drift.ProviderManagedAttributes)
+			}
 		}
 		if raw.RiskTiers != nil {
 			cfg.RiskTiers.Stateful = dedupeStrings(raw.RiskTiers.Stateful)
@@ -340,6 +425,14 @@ func LoadBytes(data []byte) (*Config, error) {
 		if raw.StandaloneAllowlist != nil {
 			cfg.StandaloneAllowlist.ResourceTypes = mergeUniqueStrings(cfg.StandaloneAllowlist.ResourceTypes, raw.StandaloneAllowlist.ResourceTypes)
 			cfg.StandaloneAllowlist.AddressPrefixes = mergeUniqueStrings(cfg.StandaloneAllowlist.AddressPrefixes, raw.StandaloneAllowlist.AddressPrefixes)
+		}
+		if raw.Drift != nil {
+			if len(raw.Drift.IgnoreAttributes) > 0 {
+				cfg.Drift.IgnoreAttributes = mergeUniqueStrings(cfg.Drift.IgnoreAttributes, raw.Drift.IgnoreAttributes)
+			}
+			if len(raw.Drift.ProviderManagedAttributes) > 0 {
+				cfg.Drift.ProviderManagedAttributes = mergeUniqueStrings(cfg.Drift.ProviderManagedAttributes, raw.Drift.ProviderManagedAttributes)
+			}
 		}
 		if raw.RiskTiers != nil {
 			cfg.RiskTiers.Stateful = mergeUniqueStrings(cfg.RiskTiers.Stateful, raw.RiskTiers.Stateful)
@@ -552,6 +645,55 @@ func (c *Config) IsStandaloneAllowlisted(resourceType, address string) bool {
 	}
 	for _, prefix := range c.StandaloneAllowlist.AddressPrefixes {
 		if strings.HasPrefix(address, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsDriftAttributeIgnored reports whether a drifted attribute (top-level key or dotted nested path)
+// on resourceType matches a user-defined drift.ignore_attributes glob pattern.
+func (c *Config) IsDriftAttributeIgnored(resourceType, attrPath string) bool {
+	if c == nil || attrPath == "" {
+		return false
+	}
+	return matchDriftAttributePatterns(c.Drift.IgnoreAttributes, resourceType, attrPath)
+}
+
+// IsProviderManagedDriftAttribute reports whether a drifted attribute (top-level key or dotted nested path)
+// on resourceType matches a drift.provider_managed_attributes glob pattern.
+func (c *Config) IsProviderManagedDriftAttribute(resourceType, attrPath string) bool {
+	if c == nil || attrPath == "" {
+		return false
+	}
+	return matchDriftAttributePatterns(c.Drift.ProviderManagedAttributes, resourceType, attrPath)
+}
+
+func matchDriftAttributePatterns(patterns []string, resourceType, attrPath string) bool {
+	if len(patterns) == 0 || attrPath == "" {
+		return false
+	}
+	leafKey := attrPath
+	if idx := strings.LastIndexByte(attrPath, '.'); idx >= 0 {
+		leafKey = attrPath[idx+1:]
+	}
+	scoped := ""
+	if resourceType != "" {
+		scoped = resourceType + "." + attrPath
+	}
+
+	for _, pat := range patterns {
+		pat = strings.TrimSpace(pat)
+		if pat == "" {
+			continue
+		}
+		if MatchGlob(pat, attrPath) {
+			return true
+		}
+		if leafKey != attrPath && !strings.ContainsRune(pat, '.') && MatchGlob(pat, leafKey) {
+			return true
+		}
+		if scoped != "" && strings.ContainsRune(pat, '.') && MatchGlob(pat, scoped) {
 			return true
 		}
 	}

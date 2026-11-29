@@ -242,3 +242,82 @@ hooks:
 		}
 	}
 }
+
+func TestDriftConfigAndMatchers(t *testing.T) {
+	def := Default()
+	if !def.Drift.IgnoreUnconfigured || !def.Drift.IgnoreNullToEmpty {
+		t.Fatalf("expected drift defaults IgnoreUnconfigured=true and IgnoreNullToEmpty=true, got %+v", def.Drift)
+	}
+	if !def.IsProviderManagedDriftAttribute("aws_db_instance", "last_restorable_time") {
+		t.Fatal("expected last_restorable_time matched as provider-managed")
+	}
+	if !def.IsProviderManagedDriftAttribute("aws_db_instance", "latest_restorable_time") {
+		t.Fatal("expected latest_restorable_time matched as provider-managed")
+	}
+	if !def.IsProviderManagedDriftAttribute("kubernetes_deployment", "metadata.resource_version") {
+		t.Fatal("expected nested metadata.resource_version matched as provider-managed")
+	}
+	if def.IsProviderManagedDriftAttribute("aws_db_instance", "instance_class") {
+		t.Fatal("did not expect instance_class to match provider-managed defaults")
+	}
+	if def.IsDriftAttributeIgnored("aws_db_instance", "last_restorable_time") {
+		t.Fatal("default user ignore_attributes should be empty")
+	}
+
+	// Extend defaults (replace_defaults: false).
+	extendYAML := `
+drift:
+  ignore_attributes:
+    - desired_count
+    - "*_custom_ts"
+    - aws_ecs_service.task_definition
+    - metadata.annotations
+  provider_managed_attributes:
+    - custom_computed_field
+  ignore_unconfigured: false
+  ignore_null_to_empty: false
+`
+	cfg, err := LoadBytes([]byte(extendYAML))
+	if err != nil {
+		t.Fatalf("LoadBytes drift extend: %v", err)
+	}
+	if cfg.Drift.IgnoreUnconfigured || cfg.Drift.IgnoreNullToEmpty {
+		t.Fatalf("expected explicit false drift booleans honored, got %+v", cfg.Drift)
+	}
+	if !cfg.IsDriftAttributeIgnored("aws_ecs_service", "desired_count") ||
+		!cfg.IsDriftAttributeIgnored("aws_rds_cluster", "sync_custom_ts") ||
+		!cfg.IsDriftAttributeIgnored("aws_ecs_service", "task_definition") ||
+		!cfg.IsDriftAttributeIgnored("kubernetes_deployment", "metadata.annotations") {
+		t.Fatal("expected user drift.ignore_attributes patterns to match")
+	}
+	if cfg.IsDriftAttributeIgnored("aws_db_instance", "task_definition") {
+		t.Fatal("resource-type-scoped pattern aws_ecs_service.task_definition must not match aws_db_instance")
+	}
+	if !cfg.IsProviderManagedDriftAttribute("aws_db_instance", "last_restorable_time") ||
+		!cfg.IsProviderManagedDriftAttribute("aws_db_instance", "custom_computed_field") {
+		t.Fatal("expected built-in and extended provider_managed_attributes preserved")
+	}
+
+	// Replace defaults (replace_defaults: true).
+	replaceYAML := `
+replace_defaults: true
+drift:
+  ignore_attributes:
+    - tags
+  provider_managed_attributes:
+    - only_computed
+`
+	replaced, err := LoadBytes([]byte(replaceYAML))
+	if err != nil {
+		t.Fatalf("LoadBytes drift replace: %v", err)
+	}
+	if !replaced.IsDriftAttributeIgnored("aws_instance", "tags") {
+		t.Fatal("expected tags ignored")
+	}
+	if replaced.IsProviderManagedDriftAttribute("aws_db_instance", "last_restorable_time") {
+		t.Fatal("expected built-in provider_managed_attributes replaced when replace_defaults=true")
+	}
+	if !replaced.IsProviderManagedDriftAttribute("aws_db_instance", "only_computed") {
+		t.Fatal("expected only_computed in replaced provider_managed_attributes")
+	}
+}

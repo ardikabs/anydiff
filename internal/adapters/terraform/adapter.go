@@ -162,9 +162,21 @@ func (Adapter) Classify(s *pipeline.State) error {
 // BuildDetectContext prepares the Terraform detector context for DetectStage.
 func (Adapter) BuildDetectContext(s *pipeline.State) *detector.DetectContext {
 	as := getAdapterState(s)
+	var planConfig *tfjson.Config
+	if as.Plan != nil {
+		planConfig = as.Plan.Config
+	}
 	return BuildDetectContext(
-		as.ManagedChanges, as.DriftChanges, as.OutputItems, as.Checks,
-		s.Digest, s.Config, s.RiskOverrides, s.PreExcluded,
+		as.ManagedChanges,
+		as.DriftChanges,
+		buildDriftRedactionMap(as.DriftItems),
+		as.OutputItems,
+		as.Checks,
+		planConfig,
+		s.Digest,
+		s.Config,
+		s.RiskOverrides,
+		s.PreExcluded,
 	)
 }
 

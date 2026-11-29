@@ -44,6 +44,15 @@ standalone_allowlist:
   address_prefixes:
     - local_file.
 
+drift:
+  ignore_attributes:
+    - aws_ecs_service.desired_count
+    - "*_custom_timestamp"
+  provider_managed_attributes:
+    - custom_computed_field
+  ignore_unconfigured: true
+  ignore_null_to_empty: true
+
 risk_tiers:
   stateful:
     - custom_database_*
@@ -69,7 +78,7 @@ hooks:
 
 | Field | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `replace_defaults` | `bool` | `false` | Controls how `identity_fields`, `standalone_allowlist`, and `risk_tiers` merge with built-in defaults. When `false`, configured lists **extend** defaults (deduplicated). When `true`, any specified section replaces the built-in list outright. |
+| `replace_defaults` | `bool` | `false` | Controls how `identity_fields`, `standalone_allowlist`, `drift.provider_managed_attributes`, and `risk_tiers` merge with built-in defaults. When `false`, configured lists **extend** defaults (deduplicated). When `true`, any specified section replaces the built-in list outright. |
 
 ### 2.2 `thresholds`
 
@@ -103,7 +112,20 @@ Exempts root-module resources (`module_address == ""`) from `STANDALONE_NEW_RESO
 | `standalone_allowlist.resource_types` | `string[]` | `random_id`, `time_static`, `terraform_data` | Exact match or glob (`*`) against resource `type`. |
 | `standalone_allowlist.address_prefixes` | `string[]` | `null_resource.` | Prefix match (`strings.HasPrefix`) against resource `address`. |
 
-### 2.6 `risk_tiers`
+### 2.6 `drift` (`anydiff tf`)
+
+Controls out-of-band drift noise filtering for `changes.drift` and `OUT_OF_BAND_DRIFT` so provider-managed attributes and unset-to-zero normalizations do not trigger false-positive drift anomalies.
+
+| Field | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `drift.ignore_attributes` | `string[]` | `[]` | User-defined glob patterns (`*`, `?`) of attribute names (e.g. `desired_count`, `*_custom_time`), dotted nested paths (e.g. `metadata.annotations`), or resource-type-scoped attributes (e.g. `aws_ecs_service.desired_count`) that are **always** ignored during drift analysis, even if configured in HCL. |
+| `drift.provider_managed_attributes` | `string[]` | Built-in multi-cloud list | Glob patterns of provider/system-managed read-only attributes ignored unless explicitly configured in `plan.configuration`. Extends built-in defaults unless `replace_defaults: true`. |
+| `drift.ignore_unconfigured` | `bool` | `true` | When `plan.configuration` is present for a resource, ignores drifted attributes absent from its HCL `expressions` unless `plan.resource_changes` concretely reconciles that attribute to a known value. Whole-resource out-of-band deletions/creations are always reported. |
+| `drift.ignore_null_to_empty` | `bool` | `true` | Ignores `null <-> []`, `null <-> {}`, `null <-> false`, `null <-> ""`, and `null <-> 0` normalizations (both top-level and recursively inside nested blocks/maps/lists). Real changes (e.g. `null -> true`, `true -> false`, `null -> ["sg-1"]`, `["sg-1"] -> []`) are always preserved. |
+
+**Built-in `drift.provider_managed_attributes` defaults:** `id`, `arn`, `uid`, `unique_id`, `self_link`, `*restorable_time`, `last_modified`, `last_modified_*`, `last_updated`, `last_updated_*`, `last_sync_time`, `last_transition_time`, `last_applied_time`, `created_at`, `updated_at`, `modified_at`, `create_time`, `update_time`, `modify_time`, `create_date`, `modified_date`, `creation_timestamp`, `deletion_timestamp`, `update_timestamp`, `modified_timestamp`, `etag`, `*_etag`, `fingerprint`, `*_fingerprint`, `resource_version`, `observed_generation`, `metageneration`, `generation`, `reconciling`.
+
+### 2.7 `risk_tiers`
 
 Glob patterns (`*` wildcard) classifying resource types/kinds into risk tiers. Evaluation precedence is strictly **`STATEFUL` > `SECURITY` > `NETWORK` > `STANDARD`**.
 

@@ -12,20 +12,45 @@ import (
 	tfjson "github.com/hashicorp/terraform-json"
 )
 
-func analyzeDrift(drifts []RedactedResourceItem, cfg *config.Config, riskOverrides map[string]model.RiskTier, digest *model.Digest, tc *model.TerraformChanges) {
+func analyzeDrift(
+	drifts []RedactedResourceItem,
+	planConfig *tfjson.Config,
+	managedChanges []*tfjson.ResourceChange,
+	cfg *config.Config,
+	riskOverrides map[string]model.RiskTier,
+	digest *model.Digest,
+	tc *model.TerraformChanges,
+) {
+	if len(drifts) == 0 {
+		return
+	}
+	managedByAddr := make(map[string]*tfjson.ResourceChange, len(managedChanges))
+	for _, rc := range managedChanges {
+		if rc != nil {
+			managedByAddr[rc.Address] = rc
+		}
+	}
+
 	for _, item := range drifts {
 		rd := item.RC
 		if rd == nil || rd.Change == nil {
 			continue
 		}
 		riskTier := detectors.ResolveRiskTier(cfg, riskOverrides, rd)
-		diffRes := diff.Compute(rd.Change.Before, rd.Change.After, rd.Change.AfterUnknown, item.Red, cfg.MaxDiffBytes, true)
+		diffRes := diff.Compute(rd.Change.Before, rd.Change.After, rd.Change.AfterUnknown, item.Red, cfg.MaxDiffBytes, false)
+
+		meaningfulKeys, ok := detectors.FilterMeaningfulDriftKeys(
+			rd, diffRes.ChangedKeys, item.Red, planConfig, managedByAddr[rd.Address], cfg,
+		)
+		if !ok {
+			continue
+		}
 
 		tc.Drift = append(tc.Drift, model.DriftEntry{
 			Address:     rd.Address,
 			RiskTier:    riskTier,
 			Actions:     ActionsToStrings(rd.Change.Actions),
-			ChangedKeys: diffRes.ChangedKeys,
+			ChangedKeys: meaningfulKeys,
 		})
 		digest.Stats[model.StatDrift]++
 	}
