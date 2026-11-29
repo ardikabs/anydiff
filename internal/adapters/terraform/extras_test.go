@@ -355,3 +355,150 @@ func TestFilterBoundaryAndPreservedSignals(t *testing.T) {
 			instDigest.Anomalies, itc.Destructions.Replacements)
 	}
 }
+
+func TestOutOfBandDriftNoiseFilteringEndToEnd(t *testing.T) {
+	rawPlan := `{
+  "format_version": "1.2",
+  "terraform_version": "1.9.8",
+  "configuration": {
+    "root_module": {
+      "module_calls": {
+        "db": {
+          "module": {
+            "resources": [
+              {
+                "address": "aws_db_instance.noisy",
+                "mode": "managed",
+                "type": "aws_db_instance",
+                "name": "noisy",
+                "expressions": {
+                  "identifier": {"constant_value": "prod-db"},
+                  "vpc_security_group_ids": {"constant_value": null},
+                  "deletion_protection": {"constant_value": null}
+                }
+              },
+              {
+                "address": "aws_db_instance.meaningful",
+                "mode": "managed",
+                "type": "aws_db_instance",
+                "name": "meaningful",
+                "expressions": {
+                  "identifier": {"constant_value": "orders-db"},
+                  "instance_class": {"constant_value": "db.t3.medium"},
+                  "deletion_protection": {"constant_value": null}
+                }
+              }
+            ]
+          }
+        }
+      },
+      "resources": [
+        {
+          "address": "aws_ecs_service.api",
+          "mode": "managed",
+          "type": "aws_ecs_service",
+          "name": "api",
+          "expressions": {
+            "name": {"constant_value": "api"},
+            "desired_count": {"constant_value": 2}
+          }
+        }
+      ]
+    }
+  },
+  "resource_drift": [
+    {
+      "address": "module.db.aws_db_instance.noisy",
+      "module_address": "module.db",
+      "mode": "managed",
+      "type": "aws_db_instance",
+      "name": "noisy",
+      "change": {
+        "actions": ["update"],
+        "before": {
+          "identifier": "prod-db",
+          "last_restorable_time": "2026-11-28T00:00:00Z",
+          "provider_internal_flag": "v1",
+          "vpc_security_group_ids": null,
+          "deletion_protection": null
+        },
+        "after": {
+          "identifier": "prod-db",
+          "last_restorable_time": "2026-11-29T00:00:00Z",
+          "provider_internal_flag": "v2",
+          "vpc_security_group_ids": [],
+          "deletion_protection": false
+        }
+      }
+    },
+    {
+      "address": "module.db.aws_db_instance.meaningful",
+      "module_address": "module.db",
+      "mode": "managed",
+      "type": "aws_db_instance",
+      "name": "meaningful",
+      "change": {
+        "actions": ["update"],
+        "before": {
+          "identifier": "orders-db",
+          "instance_class": "db.t3.medium",
+          "last_restorable_time": "2026-11-28T00:00:00Z",
+          "deletion_protection": null
+        },
+        "after": {
+          "identifier": "orders-db",
+          "instance_class": "db.r6g.large",
+          "last_restorable_time": "2026-11-29T00:00:00Z",
+          "deletion_protection": false
+        }
+      }
+    },
+    {
+      "address": "aws_ecs_service.api",
+      "mode": "managed",
+      "type": "aws_ecs_service",
+      "name": "api",
+      "change": {
+        "actions": ["update"],
+        "before": {"name": "api", "desired_count": 2},
+        "after": {"name": "api", "desired_count": 5}
+      }
+    }
+  ],
+  "resource_changes": []
+}`
+
+	cfg, err := config.LoadBytes([]byte(`
+drift:
+  ignore_attributes:
+    - aws_ecs_service.desired_count
+`))
+	if err != nil {
+		t.Fatalf("LoadBytes: %v", err)
+	}
+
+	plan, err := ParseBytes([]byte(rawPlan))
+	if err != nil {
+		t.Fatalf("ParseBytes: %v", err)
+	}
+
+	digest, err := Analyze(plan, Options{Config: cfg})
+	if err != nil {
+		t.Fatalf("Analyze: %v", err)
+	}
+	tc := model.TerraformChangesFromDigest(digest)
+
+	if digest.Stats[model.StatDrift] != 1 || len(tc.Drift) != 1 {
+		t.Fatalf("expected exactly 1 meaningful drift entry, stats=%+v drift=%+v", digest.Stats, tc.Drift)
+	}
+	if tc.Drift[0].Address != "module.db.aws_db_instance.meaningful" {
+		t.Fatalf("expected only module.db.aws_db_instance.meaningful, got %+v", tc.Drift[0])
+	}
+	if len(tc.Drift[0].ChangedKeys) != 1 || tc.Drift[0].ChangedKeys[0] != "instance_class" {
+		t.Fatalf("expected only changed_keys=[instance_class], got %v", tc.Drift[0].ChangedKeys)
+	}
+	if len(digest.Anomalies) != 1 || digest.Anomalies[0].Code != model.AnomalyOutOfBandDrift ||
+		digest.Anomalies[0].Address != "module.db.aws_db_instance.meaningful" {
+		t.Fatalf("expected single OUT_OF_BAND_DRIFT on meaningful db, got %+v", digest.Anomalies)
+	}
+}

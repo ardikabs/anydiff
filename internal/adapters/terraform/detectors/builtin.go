@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"github.com/ardikabs/anydiff/internal/detector"
+	"github.com/ardikabs/anydiff/internal/diff"
+	"github.com/ardikabs/anydiff/internal/redact"
 	"github.com/ardikabs/anydiff/pkg/model"
 	tfjson "github.com/hashicorp/terraform-json"
 )
@@ -328,15 +330,51 @@ func (OutOfBandDriftDetector) Detect(ctx *detector.DetectContext) ([]model.Anoma
 			driftByAddr[rd.Address] = rd
 		}
 	}
+	managedByAddr := make(map[string]*tfjson.ResourceChange, len(data.Managed))
+	for _, rc := range data.Managed {
+		if rc != nil {
+			managedByAddr[rc.Address] = rc
+		}
+	}
 
 	var anomalies []model.Anomaly
 	for _, dr := range tc.Drift {
+		rd := driftByAddr[dr.Address]
+		if rd != nil && rd.Change != nil {
+			var red redact.Result
+			if data.DriftRedactions != nil {
+				red = data.DriftRedactions[dr.Address]
+			}
+			keys := dr.ChangedKeys
+			if len(keys) == 0 && !rd.Change.Actions.Delete() && !rd.Change.Actions.Create() && !rd.Change.Actions.Replace() {
+				keys = diff.Compute(rd.Change.Before, rd.Change.After, rd.Change.AfterUnknown, red, 0, false).ChangedKeys
+			}
+			if _, meaningful := FilterMeaningfulDriftKeys(rd, keys, red, data.Config, managedByAddr[dr.Address], ctx.Config); !meaningful {
+				continue
+			}
+		} else if len(dr.ChangedKeys) > 0 && ctx.Config != nil {
+			resType := ""
+			if rd != nil {
+				resType = rd.Type
+			}
+			hasMeaningful := false
+			for _, k := range dr.ChangedKeys {
+				if !ctx.Config.IsDriftAttributeIgnored(resType, k) && !ctx.Config.IsProviderManagedDriftAttribute(resType, k) {
+					hasMeaningful = true
+					break
+				}
+			}
+			if !hasMeaningful {
+				continue
+			}
+		}
+
 		sev := model.SeverityMedium
 		if dr.RiskTier == model.RiskTierSecurity || dr.RiskTier == model.RiskTierNetwork {
 			sev = model.SeverityHigh
 		}
 		moduleManaged := strings.HasPrefix(dr.Address, "module.")
-		if rd, ok := driftByAddr[dr.Address]; ok {
+		if rd != nil {
 			moduleManaged = rd.ModuleAddress != ""
 		}
 		anomalies = append(anomalies, model.Anomaly{

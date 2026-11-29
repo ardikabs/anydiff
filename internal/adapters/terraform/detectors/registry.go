@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/ardikabs/anydiff/internal/detector"
+	"github.com/ardikabs/anydiff/internal/redact"
 	"github.com/ardikabs/anydiff/pkg/config"
 	"github.com/ardikabs/anydiff/pkg/model"
 	tfjson "github.com/hashicorp/terraform-json"
@@ -12,10 +13,12 @@ import (
 
 // DetectData holds Terraform-specific redacted plan items passed via DetectContext.AdapterData.
 type DetectData struct {
-	Managed []*tfjson.ResourceChange
-	Drift   []*tfjson.ResourceChange
-	Outputs map[string]*tfjson.Change
-	Checks  []tfjson.CheckResultStatic
+	Managed         []*tfjson.ResourceChange
+	Drift           []*tfjson.ResourceChange
+	DriftRedactions map[string]redact.Result
+	Outputs         map[string]*tfjson.Change
+	Checks          []tfjson.CheckResultStatic
+	Config          *tfjson.Config
 }
 
 func extractDetectData(ctx *detector.DetectContext) *DetectData {

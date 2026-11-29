@@ -72,8 +72,8 @@ func Analyze(plan *Plan, opts Options) (*model.Digest, error) {
 	managedChanges, driftChanges := Classify(plan, redacted, cfg, nil, opts.VerboseDiffs, digest)
 
 	detectCtx := BuildDetectContext(
-		managedChanges, driftChanges, redacted.OutputItems, redacted.Checks,
-		digest, cfg, nil, nil,
+		managedChanges, driftChanges, buildDriftRedactionMap(redacted.DriftItems), redacted.OutputItems, redacted.Checks,
+		plan.Config, digest, cfg, nil, nil,
 	)
 
 	detected, err := reg.RunAll(detectCtx)
@@ -243,7 +243,7 @@ func Classify(
 	}
 
 	finalizeFreshModules(freshModules, tc)
-	analyzeDrift(input.DriftItems, cfg, riskOverrides, digest, tc)
+	analyzeDrift(input.DriftItems, planConfig, managedChanges, cfg, riskOverrides, digest, tc)
 	analyzeOutputs(input.OutputItems, tc)
 	analyzeChecks(input.Checks, tc)
 
@@ -258,8 +258,10 @@ func Classify(
 func BuildDetectContext(
 	managed []*tfjson.ResourceChange,
 	drifts []*tfjson.ResourceChange,
+	driftRedactions map[string]redact.Result,
 	outputs []RedactedOutputItem,
 	checks []tfjson.CheckResultStatic,
+	planConfig *tfjson.Config,
 	digest *model.Digest,
 	cfg *config.Config,
 	riskOverrides map[string]model.RiskTier,
@@ -280,12 +282,27 @@ func BuildDetectContext(
 		RiskTierOverrides: riskOverrides,
 		Explained:         explained,
 		AdapterData: &detectors.DetectData{
-			Managed: managed,
-			Drift:   drifts,
-			Outputs: outMap,
-			Checks:  checks,
+			Managed:         managed,
+			Drift:           drifts,
+			DriftRedactions: driftRedactions,
+			Outputs:         outMap,
+			Checks:          checks,
+			Config:          planConfig,
 		},
 	}
+}
+
+func buildDriftRedactionMap(items []RedactedResourceItem) map[string]redact.Result {
+	if len(items) == 0 {
+		return nil
+	}
+	out := make(map[string]redact.Result, len(items))
+	for _, item := range items {
+		if item.RC != nil {
+			out[item.RC.Address] = item.Red
+		}
+	}
+	return out
 }
 
 // FinalizeDigest applies anomaly policy overrides, collapses repetitive low-risk resources,
