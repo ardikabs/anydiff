@@ -62,7 +62,19 @@ Only anomaly codes **actually triggered** in the run appear in `anomaly_glossary
 
 ### Install / Build
 
-Requires Go 1.26+:
+**Quick install (macOS & Linux, amd64/arm64):**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ardikabs/anydiff/main/install.sh | bash
+```
+
+Pin a specific release or custom directory:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ardikabs/anydiff/main/install.sh | bash -s -- --version v0.1.0 --install-dir /usr/local/bin
+```
+
+**Or build from source (requires Go 1.26+):**
 
 ```bash
 # Build static binary into bin/anydiff

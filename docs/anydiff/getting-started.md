@@ -6,6 +6,22 @@
 
 ## 1. Build or Install
 
+### Prebuilt Binary (macOS & Linux, `amd64`/`arm64`)
+
+No Go toolchain or runtime dependencies required:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ardikabs/anydiff/main/install.sh | bash
+
+# Verify installation
+anydiff --version
+anydiff --help
+```
+
+*(Pass `--version v0.1.0` or `--install-dir /usr/local/bin` via `bash -s -- ...`, or set `ANYDIFF_VERSION` / `ANYDIFF_INSTALL_DIR`.)*
+
+### Build from Source
+
 Requires **Go 1.26+**. No runtime dependencies, no live cluster access, and no `git` binary required at runtime.
 
 ```bash
@@ -14,10 +30,6 @@ make build
 
 # Or install into $(GOPATH)/bin
 make install
-
-# Verify installation
-anydiff --version
-anydiff --help
 ```
 
 Or import `anydiff` directly in Go (`go get github.com/ardikabs/anydiff`):
