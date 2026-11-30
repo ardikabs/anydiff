@@ -103,6 +103,7 @@ func Digest(ctx context.Context, mode Mode, opts ...Option) (*Result, error) {
 		VerboseDiffs:     o.verboseDiffs,
 		Filter:           o.filter,
 		Format:           formatNorm,
+		Color:            o.color,
 		FailOn:           failOn,
 		MaxOutputBytes:   cfg.MaxOutputBytes,
 		DetectorRegistry: rule.NewRegistry(adapter.DefaultDetectors(), !cfg.DisableBuiltinDetectors, rules),
@@ -122,8 +123,9 @@ func Digest(ctx context.Context, mode Mode, opts ...Option) (*Result, error) {
 	}, nil
 }
 
-// Render encodes an existing Digest into deterministic JSON or Markdown, applying optional
-// progressive byte-budget trimming when maxOutputBytes > 0.
+// Render encodes an existing Digest into deterministic JSON, Markdown, or table output
+// (always without colour), applying optional progressive byte-budget trimming when
+// maxOutputBytes > 0.
 func Render(d *model.Digest, format Format, maxOutputBytes int) ([]byte, bool, error) {
 	if maxOutputBytes < 0 {
 		return nil, false, fmt.Errorf("max-output-bytes must be >= 0 (got %d)", maxOutputBytes)
@@ -172,8 +174,8 @@ func normalizeFormat(format Format) (string, error) {
 	if norm == "" {
 		return string(FormatJSON), nil
 	}
-	if norm != string(FormatJSON) && norm != string(FormatMarkdown) {
-		return "", fmt.Errorf("unsupported format %q (supported: json, markdown)", format)
+	if !render.SupportedFormat(norm) {
+		return "", fmt.Errorf("unsupported format %q (supported: %s)", format, render.SupportedFormatsText)
 	}
 	return norm, nil
 }

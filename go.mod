@@ -9,6 +9,7 @@ require (
 	github.com/pterm/pterm v0.12.84
 	github.com/samber/lo v1.53.0
 	github.com/urfave/cli/v3 v3.14.0
+	golang.org/x/term v0.43.0
 	gopkg.in/yaml.v3 v3.0.1
 )
 
@@ -23,6 +24,5 @@ require (
 	github.com/lithammer/fuzzysearch v1.1.8 // indirect
 	github.com/zclconf/go-cty v1.16.4 // indirect
 	golang.org/x/sys v0.44.0 // indirect
-	golang.org/x/term v0.43.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 )

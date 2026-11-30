@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/ardikabs/anydiff/internal/render"
 	"github.com/ardikabs/anydiff/pkg/config"
 	"github.com/ardikabs/anydiff/pkg/detector"
 	"github.com/ardikabs/anydiff/pkg/hook"
@@ -33,6 +34,7 @@ type State struct {
 	VerboseDiffs   bool
 	Filter         string
 	Format         string
+	Color          bool
 	FailOn         string
 	MaxOutputBytes int
 
@@ -53,6 +55,7 @@ type Options struct {
 	VerboseDiffs     bool
 	Filter           string
 	Format           string
+	Color            bool
 	FailOn           string
 	MaxOutputBytes   int
 	DetectorRegistry *detector.Registry
@@ -199,8 +202,8 @@ func newState(rawInput any, opts Options) (*State, error) {
 	}
 
 	format := normalizeFormat(opts.Format)
-	if format != "json" && format != "markdown" {
-		return nil, fmt.Errorf("unsupported format %q (supported: json, markdown)", opts.Format)
+	if !render.SupportedFormat(format) {
+		return nil, fmt.Errorf("unsupported format %q (supported: %s)", opts.Format, render.SupportedFormatsText)
 	}
 
 	var failOn string
@@ -248,6 +251,7 @@ func newState(rawInput any, opts Options) (*State, error) {
 		VerboseDiffs:   opts.VerboseDiffs,
 		Filter:         opts.Filter,
 		Format:         format,
+		Color:          opts.Color,
 		FailOn:         failOn,
 		MaxOutputBytes: maxOutBytes,
 	}, nil

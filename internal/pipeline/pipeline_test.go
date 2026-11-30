@@ -994,3 +994,58 @@ func TestInProcessHooksCannotMutateAnomaliesInPlace(t *testing.T) {
 		})
 	}
 }
+
+func TestExecuteTableFormat(t *testing.T) {
+	plan, err := terraform.ParseFile("../../testdata/terraform/import_and_forget.json")
+	if err != nil {
+		t.Fatalf("parse fixture: %v", err)
+	}
+	res, err := pipeline.Execute(context.Background(), plan, pipeline.Options{Adapter: terraform.Adapter{}, Format: "table"})
+	if err != nil {
+		t.Fatalf("Execute table: %v", err)
+	}
+	if !strings.Contains(string(res.Output), "anydiff Summary") {
+		t.Fatalf("expected table summary output, got:\n%s", res.Output)
+	}
+	if bytes.Contains(res.Output, []byte("\x1b")) {
+		t.Fatalf("expected no escape bytes without Color, got:\n%q", res.Output)
+	}
+
+	colored, err := pipeline.Execute(context.Background(), plan, pipeline.Options{Adapter: terraform.Adapter{}, Format: "table", Color: true})
+	if err != nil {
+		t.Fatalf("Execute table with colour: %v", err)
+	}
+	if !bytes.Contains(colored.Output, []byte("\x1b[")) {
+		t.Fatalf("expected escape sequences with Color, got:\n%s", colored.Output)
+	}
+}
+
+func TestExecuteUnsupportedFormatListsTable(t *testing.T) {
+	minimalPlan := &terraform.Plan{FormatVersion: "1.2"}
+	_, err := pipeline.Execute(context.Background(), minimalPlan, pipeline.Options{Adapter: terraform.Adapter{}, Format: "yaml"})
+	if err == nil || !strings.Contains(err.Error(), "(supported: json, markdown, table)") {
+		t.Fatalf("expected supported-format list in error, got %v", err)
+	}
+}
+
+func TestPreRenderHookSwitchesToTable(t *testing.T) {
+	plan, err := terraform.ParseFile("../../testdata/terraform/import_and_forget.json")
+	if err != nil {
+		t.Fatalf("parse fixture: %v", err)
+	}
+	runner := hook.NewRunner(nil)
+	runner.Register(hook.StagePreRender, "to-table", "fail", func(_ context.Context, _ *hook.HookRequest) (*hook.HookResponse, error) {
+		return &hook.HookResponse{Action: "continue", Data: map[string]any{"format": "TABLE"}}, nil
+	})
+	res, err := pipeline.Execute(context.Background(), plan, pipeline.Options{
+		Adapter:    terraform.Adapter{},
+		Format:     "json",
+		HookRunner: runner,
+	})
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if out := string(res.Output); !strings.Contains(out, "CHANGES DETECTED") || strings.HasPrefix(out, "{") || strings.HasPrefix(out, "# ") {
+		t.Fatalf("expected pre_render to switch output to table, got:\n%s", res.Output)
+	}
+}

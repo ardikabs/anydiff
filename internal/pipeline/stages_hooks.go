@@ -7,6 +7,7 @@ import (
 	"maps"
 	"strings"
 
+	"github.com/ardikabs/anydiff/internal/render"
 	"github.com/ardikabs/anydiff/pkg/hook"
 	"github.com/ardikabs/anydiff/pkg/model"
 )
@@ -173,8 +174,8 @@ func (PreRenderHookStage) Run(ctx context.Context, s *State) error {
 			}
 			if hasNonNullField(rawMap, "format") && patch.Format != "" {
 				normFmt := strings.ToLower(strings.TrimSpace(patch.Format))
-				if normFmt != "json" && normFmt != "markdown" {
-					return nil, fmt.Errorf("pre_render invalid format %q", patch.Format)
+				if !render.SupportedFormat(normFmt) {
+					return nil, fmt.Errorf("pre_render invalid format %q (supported: %s)", patch.Format, render.SupportedFormatsText)
 				}
 				cur.Format = normFmt
 			}

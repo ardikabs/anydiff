@@ -10,6 +10,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/urfave/cli/v3"
+	"golang.org/x/term"
 
 	"github.com/ardikabs/anydiff/pkg/anydiff"
 	"github.com/ardikabs/anydiff/pkg/config"
@@ -104,7 +105,11 @@ func sharedFlags(inputUsage string) []cli.Flag {
 			Name:    "format",
 			Aliases: []string{"f"},
 			Value:   "json",
-			Usage:   "Output format: json or markdown",
+			Usage:   "Output format: json, markdown, or table",
+		},
+		&cli.BoolFlag{
+			Name:  "no-color",
+			Usage: "Disable colour in table output (also honours NO_COLOR)",
 		},
 		&cli.StringFlag{
 			Name:    "config",
@@ -221,6 +226,7 @@ func executeAdapterCommand(
 
 	opts := []anydiff.Option{
 		anydiff.WithFormat(anydiff.Format(cmd.String("format"))),
+		anydiff.WithColor(colorEnabled(cmd.String("format"), cmd.Bool("no-color"), isTTY(stdout), os.Getenv)),
 		anydiff.WithFilter(cmd.String("filter")),
 		anydiff.WithVerboseDiffs(cmd.Bool("verbose-diffs")),
 		anydiff.WithEnableConfigExecHooks(cmd.Bool("enable-hooks")),
@@ -279,4 +285,25 @@ func executeAdapterCommand(
 		return &cliExitError{code: res.ExitCode}
 	}
 	return nil
+}
+
+// colorEnabled reports whether table output should carry ANSI colour: only for the table
+// format, only on a terminal, and never when NO_COLOR is set non-empty or --no-color is passed.
+func colorEnabled(format string, noColor bool, stdoutIsTTY bool, getenv func(string) string) bool {
+	if strings.ToLower(strings.TrimSpace(format)) != string(anydiff.FormatTable) {
+		return false
+	}
+	if noColor || !stdoutIsTTY {
+		return false
+	}
+	return getenv("NO_COLOR") == ""
+}
+
+// isTTY reports whether w is an *os.File attached to a terminal.
+func isTTY(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	return term.IsTerminal(int(f.Fd()))
 }

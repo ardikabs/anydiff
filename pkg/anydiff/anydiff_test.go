@@ -751,3 +751,48 @@ type namedDetector struct{ name string }
 func (n *namedDetector) Name() string                                          { return n.name }
 func (*namedDetector) Descriptors() []model.AnomalyDescriptor                  { return nil }
 func (*namedDetector) Detect(*detector.DetectContext) ([]model.Anomaly, error) { return nil, nil }
+
+func TestDigestTableFormat(t *testing.T) {
+	fixture := "../../testdata/terraform/import_and_forget.json"
+	res, err := anydiff.Digest(context.Background(), anydiff.ModeTerraform,
+		anydiff.WithInputPath(fixture),
+		anydiff.WithFormat(anydiff.FormatTable),
+	)
+	if err != nil {
+		t.Fatalf("Digest table: %v", err)
+	}
+	if !strings.Contains(string(res.Output), "CHANGES DETECTED") {
+		t.Fatalf("expected table output, got:\n%s", res.Output)
+	}
+	if bytes.Contains(res.Output, []byte("\x1b")) {
+		t.Fatalf("expected plain table output by default, got:\n%q", res.Output)
+	}
+
+	colored, err := anydiff.Digest(context.Background(), anydiff.ModeTerraform,
+		anydiff.WithInputPath(fixture),
+		anydiff.WithFormat(anydiff.FormatTable),
+		anydiff.WithColor(true),
+	)
+	if err != nil {
+		t.Fatalf("Digest table with colour: %v", err)
+	}
+	if !bytes.Contains(colored.Output, []byte("\x1b[")) {
+		t.Fatalf("expected escape sequences with WithColor(true), got:\n%s", colored.Output)
+	}
+
+	out, _, err := anydiff.Render(res.Digest, anydiff.FormatTable, 0)
+	if err != nil {
+		t.Fatalf("Render table: %v", err)
+	}
+	if bytes.Contains(out, []byte("\x1b")) || !strings.Contains(string(out), "CHANGES DETECTED") {
+		t.Fatalf("expected plain table from Render, got:\n%q", out)
+	}
+}
+
+func TestUnsupportedFormatListsTable(t *testing.T) {
+	_, err := anydiff.Digest(context.Background(), anydiff.ModeRepo,
+		anydiff.WithInputBytes([]byte("")), anydiff.WithFormat("xml"))
+	if err == nil || !strings.Contains(err.Error(), "(supported: json, markdown, table)") {
+		t.Fatalf("expected supported-format list in error, got %v", err)
+	}
+}

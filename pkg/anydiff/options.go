@@ -29,6 +29,8 @@ const (
 	FormatJSON Format = "json"
 	// FormatMarkdown renders human-readable Markdown suitable for PR comments.
 	FormatMarkdown Format = "markdown"
+	// FormatTable renders a terminal summary dashboard (header, stats, anomalies, glossary).
+	FormatTable Format = "table"
 )
 
 // Option configures a Digest execution.
@@ -76,6 +78,7 @@ type options struct {
 	cfgBytes []byte
 
 	format Format
+	color  bool
 	filter string
 
 	collapseThresholdSet bool
@@ -191,11 +194,19 @@ func WithConfigBytes(data []byte) Option {
 	}
 }
 
-// WithFormat selects the rendered output format (FormatJSON or FormatMarkdown).
+// WithFormat selects the rendered output format (FormatJSON, FormatMarkdown, or FormatTable).
 // Defaults to FormatJSON when omitted.
 func WithFormat(format Format) Option {
 	return func(o *options) {
 		o.format = format
+	}
+}
+
+// WithColor enables ANSI colour in rendered output. It only affects FormatTable;
+// JSON and Markdown output never change. Defaults to false.
+func WithColor(enabled bool) Option {
+	return func(o *options) {
+		o.color = enabled
 	}
 }
 

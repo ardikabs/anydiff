@@ -516,3 +516,48 @@ func TestExampleRulePacksCompileAndExecute(t *testing.T) {
 		})
 	}
 }
+
+func TestColorDecision(t *testing.T) {
+	env := func(vals map[string]string) func(string) string {
+		return func(k string) string { return vals[k] }
+	}
+	cases := []struct {
+		name    string
+		format  string
+		noColor bool
+		tty     bool
+		getenv  func(string) string
+		want    bool
+	}{
+		{name: "table tty NO_COLOR unset", format: "table", tty: true, getenv: env(nil), want: true},
+		{name: "table tty NO_COLOR=1", format: "table", tty: true, getenv: env(map[string]string{"NO_COLOR": "1"}), want: false},
+		{name: "table tty NO_COLOR empty", format: "table", tty: true, getenv: env(map[string]string{"NO_COLOR": ""}), want: true},
+		{name: "table tty --no-color", format: "table", noColor: true, tty: true, getenv: env(nil), want: false},
+		{name: "table not a tty", format: "table", tty: false, getenv: env(nil), want: false},
+		{name: "markdown tty", format: "markdown", tty: true, getenv: env(nil), want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := colorEnabled(tc.format, tc.noColor, tc.tty, tc.getenv); got != tc.want {
+				t.Fatalf("colorEnabled(%q, %v, %v) = %v, want %v", tc.format, tc.noColor, tc.tty, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCLITableFormatNoColor(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run(
+		[]string{"tf", "-f", "table", "--no-color", "-i", "../../testdata/terraform/import_and_forget.json"},
+		strings.NewReader(""), &stdout, &stderr,
+	)
+	if code != 0 {
+		t.Fatalf("expected exit 0, got code=%d stderr=%q", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "CHANGES DETECTED") {
+		t.Fatalf("expected table output, got:\n%s", stdout.String())
+	}
+	if strings.Contains(stdout.String(), "\x1b") {
+		t.Fatalf("expected no escape bytes, got:\n%q", stdout.String())
+	}
+}
