@@ -167,6 +167,29 @@ func writeTableVersions(b *strings.Builder, d *model.Digest) {
 		b.WriteString(sanitizeLine(strings.Join(parts, ", ")))
 		b.WriteByte('\n')
 	}
+
+	if line := droppedLine(d.Metadata.Dropped); line != "" {
+		b.WriteString(sanitizeLine(line))
+		b.WriteByte('\n')
+	}
+}
+
+// droppedLine summarizes pre_classify hook drops, e.g.
+// "Dropped 3 by hook drop-noise" or "Dropped 4 by hooks: a (3), b (1)".
+func droppedLine(groups []model.DroppedByHook) string {
+	if len(groups) == 0 {
+		return ""
+	}
+	if len(groups) == 1 {
+		return fmt.Sprintf("Dropped %d by hook %s", groups[0].Count, groups[0].Hook)
+	}
+	total := 0
+	parts := make([]string, 0, len(groups))
+	for _, g := range groups {
+		total += g.Count
+		parts = append(parts, fmt.Sprintf("%s (%d)", g.Hook, g.Count))
+	}
+	return fmt.Sprintf("Dropped %d by hooks: %s", total, strings.Join(parts, ", "))
 }
 
 // tableStats renders the non-zero stats, sorted by key, or "" when there are none.

@@ -140,15 +140,16 @@ type StageOutcome struct {
 
 // RunStage sequentially executes all hooks registered for stage, propagating
 // meta and data updates forward. If updateData is provided and a hook
-// returns non-nil resp.Data, updateData(currentData, resp.Data) produces the next
-// data object piped to subsequent hooks and returned in StageOutcome.Data.
+// returns non-nil resp.Data, updateData(hookName, currentData, resp.Data) produces
+// the next data object piped to subsequent hooks and returned in StageOutcome.Data.
+// hookName lets callers attribute each patch to the hook that returned it.
 func (r *Runner) RunStage(
 	ctx context.Context,
 	stage Stage,
 	reqCtx HookContext,
 	initialData any,
 	meta map[string]any,
-	updateData func(current any, rawRespData any) (any, error),
+	updateData func(hookName string, current any, rawRespData any) (any, error),
 ) (*StageOutcome, error) {
 	if !r.HasStage(stage) {
 		return &StageOutcome{Data: initialData}, nil
@@ -204,7 +205,7 @@ func (r *Runner) RunStage(
 		maps.Copy(meta, resp.Meta)
 
 		if resp.Data != nil && updateData != nil {
-			nextData, err := updateData(currentData, resp.Data)
+			nextData, err := updateData(h.name, currentData, resp.Data)
 			if err != nil {
 				if handleErr := r.handleHookError(stage, h, err); handleErr != nil {
 					return nil, handleErr

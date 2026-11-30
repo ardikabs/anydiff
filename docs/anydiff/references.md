@@ -225,7 +225,8 @@ Sandboxed in-process expressions compiled with [`expr-lang/expr`](https://expr-l
 
 | Field | Type | Required | Default | Description |
 | :--- | :--- | :---: | :--- | :--- |
-| `when` | `string` | **Yes** | — | Boolean expression evaluated against `{schema_version, stage, context, data, meta}`. If `false`, the hook returns `{action: "continue"}` with no side effects. |
+| `when` | `string` | **Yes**, unless `drop_where` is set | `true` with `drop_where` | Boolean expression evaluated against `{schema_version, stage, context, data, meta}`. If `false`, the hook returns `{action: "continue"}` with no side effects. |
+| `drop_where` | `string` | No (`pre_classify` only) | — | Per-item condition over every entry in `data.resources` and `data.drift` (`.` is the item; `context`, `data`, `meta` stay reachable). Each match is dropped before classification, as if returned in `drop_addresses`, and recorded in `metadata.dropped`. |
 | `action` | `string` | No | `"continue"` | Action when `when` evaluates to `true`: `"continue"` or `"abort"`. |
 | `message` | `string` | No | `""` | Human-readable error message printed to `stderr` when `action: "abort"` triggers. |
 | `set_meta` | `map[string]any` | No | `nil` | Key-value pairs shallow-merged into shared pipeline `meta` when `when` is `true` (see Section 4). |
@@ -234,7 +235,7 @@ Sandboxed in-process expressions compiled with [`expr-lang/expr`](https://expr-l
 
 - `command`: rejected with a config validation error.
 - `timeout`, `env`: parsed if present but unused (in-process evaluation).
-- `response.data`: `type: expr` hooks cannot mutate stage `data` (use `type: exec` for `data` mutations).
+- `response.data`: `type: expr` hooks cannot mutate stage `data`, except dropping items through `drop_where`. For anything more flexible (computing drops from external sources, risk-tier overrides, data edits), use `type: exec`.
 
 #### Example `type: expr` Hooks (Using `set_meta` and `action: abort`)
 

@@ -76,6 +76,9 @@ type HookConfig struct {
 	Action  string
 	Message string
 	SetMeta map[string]any
+	// DropWhere is a per-item expr condition (pre_classify expr hooks only):
+	// every item in data.resources and data.drift it matches is dropped.
+	DropWhere string
 }
 
 // MatchesAdapter reports whether this hook applies to the specified adapter.
@@ -298,17 +301,18 @@ type rawRuleEntry struct {
 }
 
 type rawHookEntry struct {
-	Name    string            `yaml:"name"`
-	Adapter string            `yaml:"adapter"`
-	Type    string            `yaml:"type"`
-	Command []string          `yaml:"command"`
-	Timeout string            `yaml:"timeout"`
-	OnError string            `yaml:"on_error"`
-	Env     map[string]string `yaml:"env"`
-	When    string            `yaml:"when"`
-	Action  string            `yaml:"action"`
-	Message string            `yaml:"message"`
-	SetMeta map[string]any    `yaml:"set_meta"`
+	Name      string            `yaml:"name"`
+	Adapter   string            `yaml:"adapter"`
+	Type      string            `yaml:"type"`
+	Command   []string          `yaml:"command"`
+	Timeout   string            `yaml:"timeout"`
+	OnError   string            `yaml:"on_error"`
+	Env       map[string]string `yaml:"env"`
+	When      string            `yaml:"when"`
+	Action    string            `yaml:"action"`
+	Message   string            `yaml:"message"`
+	SetMeta   map[string]any    `yaml:"set_meta"`
+	DropWhere string            `yaml:"drop_where"`
 }
 
 type rawThresholds struct {
@@ -560,10 +564,16 @@ func validateHookEntry(stage string, idx int, e rawHookEntry) (HookConfig, error
 		if strings.TrimSpace(e.When) != "" {
 			return HookConfig{}, fmt.Errorf("hooks.%s[%d] (%s): exec hook cannot specify 'when'", stage, idx, name)
 		}
+		if strings.TrimSpace(e.DropWhere) != "" {
+			return HookConfig{}, fmt.Errorf("hooks.%s[%d] (%s): exec hook cannot specify 'drop_where' (return drop_addresses in its data instead)", stage, idx, name)
+		}
 		hc.Command = append([]string{}, e.Command...)
 	case "expr":
-		if strings.TrimSpace(e.When) == "" {
-			return HookConfig{}, fmt.Errorf("hooks.%s[%d] (%s): expr hook requires non-empty 'when' expression", stage, idx, name)
+		if strings.TrimSpace(e.DropWhere) != "" && stage != "pre_classify" {
+			return HookConfig{}, fmt.Errorf("hooks.%s[%d] (%s): drop_where is only supported on pre_classify hooks", stage, idx, name)
+		}
+		if strings.TrimSpace(e.When) == "" && strings.TrimSpace(e.DropWhere) == "" {
+			return HookConfig{}, fmt.Errorf("hooks.%s[%d] (%s): expr hook requires a non-empty 'when' or 'drop_where' expression", stage, idx, name)
 		}
 		if len(e.Command) > 0 {
 			return HookConfig{}, fmt.Errorf("hooks.%s[%d] (%s): expr hook cannot specify 'command'", stage, idx, name)
@@ -576,6 +586,7 @@ func validateHookEntry(stage string, idx int, e rawHookEntry) (HookConfig, error
 			return HookConfig{}, fmt.Errorf("hooks.%s[%d] (%s): invalid action %q (expected continue or abort)", stage, idx, name, e.Action)
 		}
 		hc.When = e.When
+		hc.DropWhere = e.DropWhere
 		hc.Action = action
 		hc.Message = e.Message
 
@@ -763,17 +774,18 @@ func (c *Config) Validate() error {
 		raw := make([]rawHookEntry, len(entries))
 		for i, h := range entries {
 			raw[i] = rawHookEntry{
-				Name:    h.Name,
-				Adapter: h.Adapter,
-				Type:    h.Type,
-				Command: h.Command,
-				Timeout: durationToRaw(h.Timeout),
-				OnError: h.OnError,
-				Env:     h.Env,
-				When:    h.When,
-				Action:  h.Action,
-				Message: h.Message,
-				SetMeta: h.SetMeta,
+				Name:      h.Name,
+				Adapter:   h.Adapter,
+				Type:      h.Type,
+				Command:   h.Command,
+				Timeout:   durationToRaw(h.Timeout),
+				OnError:   h.OnError,
+				Env:       h.Env,
+				When:      h.When,
+				Action:    h.Action,
+				Message:   h.Message,
+				SetMeta:   h.SetMeta,
+				DropWhere: h.DropWhere,
 			}
 		}
 		rawHooks[stage] = raw

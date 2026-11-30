@@ -50,6 +50,13 @@ func encodeMarkdownRaw(d *model.Digest, adapter Adapter) ([]byte, error) {
 	if d.Metadata.RedactedFieldsCount > 0 {
 		fmt.Fprintf(&b, "- **Redacted Sensitive Fields:** `%d`\n", d.Metadata.RedactedFieldsCount)
 	}
+	if len(d.Metadata.Dropped) > 0 {
+		parts := make([]string, 0, len(d.Metadata.Dropped))
+		for _, g := range d.Metadata.Dropped {
+			parts = append(parts, fmt.Sprintf("`%s` (%d)", g.Hook, g.Count))
+		}
+		fmt.Fprintf(&b, "- **Dropped by hooks:** %s\n", strings.Join(parts, ", "))
+	}
 	if !d.HasChanges {
 		b.WriteString("- **Status:** No changes detected.\n")
 	} else {

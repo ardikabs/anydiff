@@ -40,6 +40,43 @@ func CompileWhen(label, when string) (*vm.Program, error) {
 	return program, nil
 }
 
+// compileDropWhere compiles a per-item drop_where condition into a program that
+// returns the addresses of every item in data.resources and data.drift for which
+// the condition holds. Inside the condition `.` is the item, and context, data,
+// and meta stay reachable.
+func compileDropWhere(label, cond string) (*vm.Program, error) {
+	protoEnv := map[string]any{
+		"schema_version": "",
+		"stage":          "",
+		"context":        map[string]any{},
+		"data":           map[string]any{},
+		"meta":           map[string]any{},
+	}
+	wrapped := "map(filter(concat(data.resources ?? [], data.drift ?? []), {(" + cond + ")}), .address)"
+	program, err := expr.Compile(wrapped, expr.Env(protoEnv), expr.AllowUndefinedVariables())
+	if err != nil {
+		return nil, fmt.Errorf("compile drop_where of %s (%q): %w", label, cond, err)
+	}
+	return program, nil
+}
+
+// evalDropWhere returns the addresses matched by a program from compileDropWhere.
+func evalDropWhere(p *vm.Program, req *HookRequest) ([]any, error) {
+	envMap, err := requestToExprEnv(req)
+	if err != nil {
+		return nil, fmt.Errorf("normalize env: %w", err)
+	}
+	out, err := expr.Run(p, envMap)
+	if err != nil {
+		return nil, err
+	}
+	addrs, ok := out.([]any)
+	if !ok {
+		return nil, fmt.Errorf("returned %T, expected a list of addresses", out)
+	}
+	return addrs, nil
+}
+
 // EvalWhen runs a program compiled by CompileWhen against req, converted to its
 // JSON form so expressions use the same snake_case keys hooks receive on stdin.
 func EvalWhen(p *vm.Program, req *HookRequest) (bool, error) {
@@ -59,9 +96,21 @@ func EvalWhen(p *vm.Program, req *HookRequest) (bool, error) {
 }
 
 func newExprHook(cfg config.HookConfig) (HookFunc, error) {
-	program, err := CompileWhen(fmt.Sprintf("hook %q", cfg.Name), cfg.When)
+	label := fmt.Sprintf("hook %q", cfg.Name)
+	when := cfg.When
+	if strings.TrimSpace(when) == "" {
+		when = "true" // a drop_where-only hook always applies
+	}
+	program, err := CompileWhen(label, when)
 	if err != nil {
 		return nil, err
+	}
+	var dropProgram *vm.Program
+	if strings.TrimSpace(cfg.DropWhere) != "" {
+		dropProgram, err = compileDropWhere(label, cfg.DropWhere)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	action := strings.ToLower(strings.TrimSpace(cfg.Action))
@@ -86,6 +135,15 @@ func newExprHook(cfg config.HookConfig) (HookFunc, error) {
 			metaCopy := make(map[string]any, len(cfg.SetMeta))
 			maps.Copy(metaCopy, cfg.SetMeta)
 			resp.Meta = metaCopy
+		}
+		if dropProgram != nil {
+			addrs, err := evalDropWhere(dropProgram, req)
+			if err != nil {
+				return nil, fmt.Errorf("evaluate drop_where of expr hook %q: %w", cfg.Name, err)
+			}
+			if len(addrs) > 0 {
+				resp.Data = map[string]any{"drop_addresses": addrs}
+			}
 		}
 		return resp, nil
 	}, nil

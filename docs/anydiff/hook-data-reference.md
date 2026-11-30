@@ -64,7 +64,7 @@ Every hook at every stage, and every rule in the `detect` stage, receives a `Hoo
 | Reads `schema_version`, `stage`, `context`, `data`, `meta` | Yes (via JSON-normalized expr env) | Yes (JSON on `stdin`) |
 | Can emit `action` (`continue` / `abort`) & `message` | Yes (`action:`, `message:`) | Yes (`action`, `message`) |
 | Can emit `meta` | Yes (static `set_meta:`) | Yes (dynamic `meta{}`) |
-| Can emit `response.data` | **No** (`expr` hooks never construct `response.data`) | **Yes** (stage-specific partial patch in `data{}`) |
+| Can emit `response.data` | **Only `drop_addresses`**, through `drop_where` on `pre_classify` | **Yes** (stage-specific partial patch in `data{}`) |
 
 Hooks cannot raise, remove, or rewrite anomalies. A `digest` patch in `post_classify` or `pre_render` keeps the existing `anomalies` and `anomaly_glossary`; whatever the patch puts there is ignored. Findings come only from built-in detectors and `rules:` (Section 2.3), and suppression belongs to `anomalies.disabled`.
 
