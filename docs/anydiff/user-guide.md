@@ -61,6 +61,54 @@ git diff origin/main...HEAD | anydiff repo --format markdown
 anydiff repo -i pr.diff -c rules/repo.yaml --fail-on HIGH
 ```
 
+### Table View (`-f table`)
+
+`-f table` prints a summary dashboard for reading in a terminal: a header, a change status, a stats table, an anomalies table, and a glossary of the anomaly codes that fired. Long text wraps inside its cell and is never cut off. The table shows a summary only, not each change: use `-f markdown` or `-f json` for per-change details and evidence.
+
+```bash
+anydiff tf -i testdata/terraform/repetition_migration.json -f table
+```
+
+```text
+anydiff Summary · terraform
+
+ ● CHANGES DETECTED   1 anomaly · highest HIGH
+
+Tool 1.9.8 · Format 1.2 · Analyzer 0.1.0
+
+╭───────────────────────────────────╮
+│ create │ delete │ total_evaluated │
+│ ───────────────────────────────── │
+│      2 │      2 │               4 │
+╰───────────────────────────────────╯
+
+Anomalies (1) · 1 HIGH
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ SEVERITY │ CODE                            │ ADDRESS                            │ TIER    │ SUMMARY                            │
+│ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ HIGH     │ INCOMPLETE_REPETITION_MIGRATION │ module.network.aws_subnet.isolated │ NETWORK │ Repetition mode switched on        │
+│          │                                 │                                    │         │ module.network.aws_subnet.isolated │
+│          │                                 │                                    │         │ without moved blocks (2 delete, 2  │
+│          │                                 │                                    │         │ create).                           │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Anomaly Glossary (1)
+╭─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ CODE                            │ TITLE                │ SOURCE  │ DESCRIPTION                    │ RECOMMENDATION              │
+│ ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ INCOMPLETE_REPETITION_MIGRATION │ Incomplete           │ builtin │ A resource switched between    │ Add moved blocks to migrate │
+│                                 │ Repetition Migration │         │ count and for_each (or         │ existing state instances    │
+│                                 │                      │         │ single-instance) without moved │ across count/for_each       │
+│                                 │                      │         │ blocks, causing Terraform to   │ repetition modes without    │
+│                                 │                      │         │ delete old state instances and │ destruction.                │
+│                                 │                      │         │ create new ones.               │                             │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Details: re-run with -f markdown or -f json for per-change details and evidence.
+```
+
+In a terminal, the status badge and the severities are coloured (CRITICAL bold red, HIGH red, MEDIUM yellow, LOW dim). Colour turns on only when `stdout` is a terminal, so piped or redirected output stays plain. Set `NO_COLOR` or pass `--no-color` to turn it off. JSON and Markdown output never contain colour.
+
 ### AI Agent Two-Step Drill-Down Workflow
 
 Instead of feeding megabytes of raw plans or diffs into an LLM context window:
@@ -83,7 +131,8 @@ Instead of feeding megabytes of raw plans or diffs into an LLM context window:
 | :--- | :---: | :--- | :--- |
 | `--input` | `-i` | `-` (stdin) | Input file path (or directory for `anydiff k8s`). |
 | `--base` | `-b` | `""` | *(`anydiff k8s` only)* Base manifest file or directory to diff against `--input`. |
-| `--format` | `-f` | `json` | Output format: `json` or `markdown`. |
+| `--format` | `-f` | `json` | Output format: `json`, `markdown`, or `table`. See [Table View](#table-view--f-table). |
+| `--no-color` | — | `false` | Disable colour in `table` output. Colour is on only when `stdout` is a terminal and `NO_COLOR` is unset or empty. |
 | `--config` | `-c` | `""` | Path to `.anydiff.yaml`. |
 | `--filter` | — | `""` | Clean boundary prefix filter (address, namespace/kind, or file path). |
 | `--collapse-threshold` | — | `5` | Collapse repetitive identical changes at or above this count (`0` disables). |
@@ -96,7 +145,7 @@ Instead of feeding megabytes of raw plans or diffs into an LLM context window:
 
 ### Streams & Exit Codes
 
-* **`stdout`:** Exclusively contains the rendered JSON or Markdown digest.
+* **`stdout`:** Exclusively contains the rendered JSON, Markdown, or table digest.
 * **`stderr`:** Exclusively contains warnings, hook and rule stderr, and errors.
 * **`0`:** Success (or `--help` / `--version`).
 * **`1`:** Flag, parse, config, runtime, hook, or rule error / `abort`.

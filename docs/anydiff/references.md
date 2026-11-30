@@ -311,7 +311,7 @@ hooks:
    - `type: exec`: return `"meta": { ... }` in `HookResponse` JSON on `stdout`.
 3. **Merging:** Shallow top-level key merge (`meta[k] = v`). Earlier keys persist across all subsequent hooks and stages; later hooks overwrite matching keys. If a hook returns `action: "abort"`, its `meta` is not merged.
 4. **Reading:** Every hook receives a shallow clone in `req.meta` (`meta.<key>` in `type: expr`; `req["meta"]` in `type: exec`).
-5. **Scope (important):** `meta` is **internal to hook coordination** (and returned to Go callers in `pipeline.Result.Meta`). It is **not** automatically printed in CLI JSON or Markdown output. To attach custom metadata to the rendered digest itself, set `data.digest.metadata.extra` from a `type: exec` hook (rendered as `- **Context:** ...` in Markdown).
+5. **Scope (important):** `meta` is **internal to hook coordination** (and returned to Go callers in `pipeline.Result.Meta`). It is **not** automatically printed in CLI JSON, Markdown, or table output. To attach custom metadata to the rendered digest itself, set `data.digest.metadata.extra` from a `type: exec` hook (rendered as `- **Context:** ...` in Markdown).
 
 ---
 
@@ -331,7 +331,8 @@ hooks:
 | :--- | :---: | :--- | :--- |
 | `--input` | `-i` | `"-"` | Input file path (or directory for `k8s`); `"-"` reads `stdin`. |
 | `--base` | `-b` | `""` | *(`k8s` only)* Base manifest file or directory to diff against `--input`. |
-| `--format` | `-f` | `"json"` | Output format: `"json"` or `"markdown"`. |
+| `--format` | `-f` | `"json"` | Output format: `"json"`, `"markdown"`, or `"table"`. `table` is a terminal summary dashboard (header, status, stats, anomalies, glossary); use `markdown` or `json` for per-change details. |
+| `--no-color` | — | `false` | Disable colour in `table` output. Colour is on only for `-f table` when `stdout` is a terminal (TTY), `NO_COLOR` is unset or empty, and `--no-color` is not passed. JSON and Markdown never contain colour. |
 | `--config` | `-c` | `""` | Path to `.anydiff.yaml` (or a rule pack in `rules/`). |
 | `--filter` | — | `""` | Boundary-aware prefix filter (resource address, namespace/kind, or file path). |
 | `--collapse-threshold` | — | `5` | Collapse repetitive identical changes at or above N (`0` disables). Overrides `thresholds.collapse_count`. |

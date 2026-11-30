@@ -2,7 +2,7 @@
 
 **Semantic change & anomaly digester for Terraform/OpenTofu plans, Kubernetes YAML manifests, and Git repository diffs.**
 
-`anydiff` compiles to a single static Go binary with zero runtime dependencies. It strips out noise, redacts secrets up front, surfaces high-signal structural and security anomalies with an inline glossary, and outputs deterministic, token-budgeted **JSON** (for AI review agents) or **Markdown** (for PR comments and CI gates).
+`anydiff` compiles to a single static Go binary with zero runtime dependencies. It strips out noise, redacts secrets up front, surfaces high-signal structural and security anomalies with an inline glossary, and outputs deterministic, token-budgeted **JSON** (for AI review agents), **Markdown** (for PR comments and CI gates), or a **table** summary (for terminals).
 
 ---
 
@@ -183,7 +183,8 @@ All flags below are shared across `anydiff tf`, `anydiff k8s`, and `anydiff repo
 | :--- | :--- | :--- |
 | `--input`, `-i` | `-` (stdin) | Input file path (or directory for `anydiff k8s`). |
 | `--base`, `-b` *(k8s only)* | `""` | Base Kubernetes manifest file or directory to diff against `--input`. |
-| `--format`, `-f` | `json` | Output format: `json` or `markdown`. |
+| `--format`, `-f` | `json` | Output format: `json`, `markdown`, or `table` (a terminal summary; use `markdown` or `json` for per-change details). |
+| `--no-color` | `false` | Disable colour in `table` output. Colour is on only when `stdout` is a terminal and `NO_COLOR` is unset or empty. |
 | `--config`, `-c` | `""` | Optional `.anydiff.yaml` configuration or custom rule pack path. |
 | `--filter` | `""` | Clean boundary prefix filter (address, namespace/kind, or file path). |
 | `--collapse-threshold` | `5` | Collapse repetitive identical changes at or above this count (`0` disables). |
@@ -196,7 +197,7 @@ All flags below are shared across `anydiff tf`, `anydiff k8s`, and `anydiff repo
 
 ### Streams & Exit Codes
 
-- **`stdout`:** Exclusively contains the rendered JSON or Markdown digest.
+- **`stdout`:** Exclusively contains the rendered JSON, Markdown, or table digest.
 - **`stderr`:** Exclusively contains warnings, hook and rule stderr, and errors.
 - **`0`:** Success (without `--fail-on`, `anydiff` always exits `0` on valid input even when anomalies are present).
 - **`1`:** Runtime, parsing, flag, config, hook, or rule error / `abort`.

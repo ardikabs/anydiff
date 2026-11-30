@@ -1,6 +1,6 @@
 # Getting Started with `anydiff`
 
-`anydiff` is a single static Go CLI that turns noisy **Terraform/OpenTofu JSON plans**, **Kubernetes YAML manifests**, and **Git repository diffs** into compact, secret-redacted **JSON** (for AI review agents) or **Markdown** (for PR comments and CI gates).
+`anydiff` is a single static Go CLI that turns noisy **Terraform/OpenTofu JSON plans**, **Kubernetes YAML manifests**, and **Git repository diffs** into compact, secret-redacted **JSON** (for AI review agents), **Markdown** (for PR comments and CI gates), or a **table** summary (for terminals).
 
 ---
 
@@ -55,6 +55,9 @@ See the [Go SDK Guide](sdk.md) for options, configuration, rules (including Go d
 ```bash
 # Pipe from terraform or tofu
 terraform show -json tfplan | anydiff tf -f markdown
+
+# Or print a summary table in the terminal
+terraform show -json tfplan | anydiff tf -f table
 
 # Or try it immediately with a bundled fixture
 bin/anydiff tf -i testdata/terraform/count_shift_removal.json -f markdown
