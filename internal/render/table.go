@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/mattn/go-runewidth"
@@ -103,9 +104,15 @@ func writeTableStatus(b *strings.Builder, d *model.Digest, color bool) {
 		}
 	}
 
+	// Green only when there is nothing to look at. Otherwise the badge
+	// follows the highest severity; "● NO CHANGES" covers anomalies found
+	// without changes (for example Kubernetes snapshot mode).
 	badge, code := " ✓ NO CHANGES ", sgrBadgeGrn
-	if d.HasChanges {
-		badge, code = " ● CHANGES DETECTED ", sgrBadgeYel
+	if d.HasChanges || len(d.Anomalies) > 0 {
+		badge, code = " ● NO CHANGES ", sgrBadgeYel
+		if d.HasChanges {
+			badge = " ● CHANGES DETECTED "
+		}
 		if model.SeverityRank(highest) >= model.SeverityRank(model.SeverityHigh) {
 			code = sgrBadgeRed
 		}
@@ -138,7 +145,11 @@ func writeTableVersions(b *strings.Builder, d *model.Digest) {
 	if fmtVer == "" {
 		fmtVer = "unknown"
 	}
-	line := fmt.Sprintf("Tool %s · Format %s · Analyzer %s", toolVer, fmtVer, d.Metadata.AnalyzerVersion)
+	analyzerVer := d.Metadata.AnalyzerVersion
+	if analyzerVer == "" {
+		analyzerVer = "unknown"
+	}
+	line := fmt.Sprintf("Tool %s · Format %s · Analyzer %s", toolVer, fmtVer, analyzerVer)
 	if d.Metadata.RedactedFieldsCount > 0 {
 		line += fmt.Sprintf(" · Redacted fields %d", d.Metadata.RedactedFieldsCount)
 	}
@@ -216,7 +227,7 @@ func writeTableAnomalies(b *strings.Builder, anomalies []model.Anomaly, color bo
 	rows := [][]string{header}
 	for _, a := range anomalies {
 		row := []string{
-			sgr(color, severityCode(a.Severity), wrapCell(string(a.Severity), 0)),
+			wrapCell(string(a.Severity), 0),
 			wrapCell(a.Code, 0),
 			wrapCell(a.Address, wrapWidthAddress),
 		}
@@ -231,7 +242,7 @@ func writeTableAnomalies(b *strings.Builder, anomalies []model.Anomaly, color bo
 	if err != nil {
 		return err
 	}
-	b.WriteString(tbl)
+	b.WriteString(colourSeverityCells(tbl, color))
 	b.WriteByte('\n')
 	return nil
 }
@@ -276,6 +287,36 @@ func writeTableGlossary(b *strings.Builder, anomalies []model.Anomaly, glossary 
 	return nil
 }
 
+// colourSeverityCells colours the severity word in the first cell of each
+// anomaly-table row. Colour is applied to the finished table rather than to
+// cell text because pterm strips SGR from cells when its global PrintColor is
+// false. Only a first cell that is exactly a known severity is coloured, so
+// headers, continuation lines and widths are unchanged.
+func colourSeverityCells(tbl string, color bool) string {
+	if !color {
+		return tbl
+	}
+	const border = "│ "
+	lines := strings.Split(tbl, "\n")
+	for i, line := range lines {
+		rest, ok := strings.CutPrefix(line, border)
+		if !ok {
+			continue
+		}
+		end := strings.Index(rest, " │")
+		if end < 0 {
+			continue
+		}
+		word := strings.TrimRight(rest[:end], " ")
+		code := severityCode(model.Severity(word))
+		if code == "" {
+			continue
+		}
+		lines[i] = border + sgr(true, code, word) + rest[len(word):]
+	}
+	return strings.Join(lines, "\n")
+}
+
 // boxedTable renders rows (the first is the header) as a boxed pterm table.
 // rowSeparators draws a "─" line between data rows so multi-line rows stay
 // distinct.
@@ -308,8 +349,9 @@ func boxedTable(rows [][]string, rightAlign, rowSeparators bool) (string, error)
 	return out, nil
 }
 
-// sanitize replaces C0/C1 control characters (and DEL) with U+FFFD so user
-// text cannot drive the terminal. Newlines are kept, CRLF becomes LF, and
+// sanitize replaces C0/C1 control characters, DEL and Unicode format
+// characters (bidi overrides, zero-width marks) with U+FFFD so user text
+// cannot drive the terminal or disguise itself. Newlines are kept, CRLF becomes LF, and
 // tabs become spaces. Invalid UTF-8 also becomes U+FFFD.
 func sanitize(s string) string {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
@@ -321,7 +363,7 @@ func sanitize(s string) string {
 			b.WriteRune(r)
 		case r == '\t':
 			b.WriteByte(' ')
-		case r < 0x20, r == 0x7f, r >= 0x80 && r <= 0x9f:
+		case r < 0x20, r == 0x7f, r >= 0x80 && r <= 0x9f, unicode.Is(unicode.Cf, r):
 			b.WriteRune('�')
 		default:
 			b.WriteRune(r)

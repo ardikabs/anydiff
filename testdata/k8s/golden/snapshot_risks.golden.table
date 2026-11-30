@@ -1,6 +1,6 @@
 anydiff Summary · kubernetes
 
- ✓ NO CHANGES   6 anomalies · highest CRITICAL
+ ● NO CHANGES   6 anomalies · highest CRITICAL
 
 Tool kubernetes · Format yaml/v1 · Analyzer 0.1.0 · Redacted fields 5
 

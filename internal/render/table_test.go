@@ -2,7 +2,10 @@ package render
 
 import (
 	"bytes"
+	"fmt"
+	"regexp"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/mattn/go-runewidth"
@@ -118,6 +121,7 @@ func TestTableStatusBadge(t *testing.T) {
 		{"changes without anomalies", true, nil, "● CHANGES DETECTED   no anomalies"},
 		{"no changes", false, nil, "✓ NO CHANGES   no anomalies"},
 		{"single anomaly", true, []model.Anomaly{anomaly("L", model.SeverityLow, "l", "s")}, "1 anomaly · highest LOW"},
+		{"no changes with anomalies", false, []model.Anomaly{anomaly("L", model.SeverityLow, "l", "s")}, " ● NO CHANGES   1 anomaly · highest LOW"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -133,6 +137,7 @@ func TestTableStatusBadge(t *testing.T) {
 }
 
 func TestTableBadgeColourFollowsSeverity(t *testing.T) {
+	setPrintColor(t, false)
 	tests := []struct {
 		name      string
 		changes   bool
@@ -144,6 +149,8 @@ func TestTableBadgeColourFollowsSeverity(t *testing.T) {
 		{"low only is yellow", true, []model.Anomaly{anomaly("L", model.SeverityLow, "l", "s")}, "\x1b[1;30;43m ● CHANGES DETECTED \x1b[0m"},
 		{"changes without anomalies is yellow", true, nil, "\x1b[1;30;43m ● CHANGES DETECTED \x1b[0m"},
 		{"no changes is green", false, nil, "\x1b[1;30;42m ✓ NO CHANGES \x1b[0m"},
+		{"no changes with high anomaly is red", false, []model.Anomaly{anomaly("H", model.SeverityHigh, "h", "s")}, "\x1b[1;30;41m ● NO CHANGES \x1b[0m"},
+		{"no changes with medium anomaly is yellow", false, []model.Anomaly{anomaly("M", model.SeverityMedium, "m", "s")}, "\x1b[1;30;43m ● NO CHANGES \x1b[0m"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -311,9 +318,7 @@ func TestTableGlossaryRecommendationFallback(t *testing.T) {
 }
 
 func TestTableNoEscapesWhenColourOff(t *testing.T) {
-	prev := pterm.PrintColor
-	pterm.PrintColor = true
-	t.Cleanup(func() { pterm.PrintColor = prev })
+	setPrintColor(t, true)
 
 	out := renderTable(t, fullDigest(), Options{})
 	if n := bytes.Count([]byte(out), []byte("\x1b")); n != 0 {
@@ -322,6 +327,7 @@ func TestTableNoEscapesWhenColourOff(t *testing.T) {
 }
 
 func TestTableSeverityColouredWhenOn(t *testing.T) {
+	setPrintColor(t, false)
 	out := renderTable(t, fullDigest(), Options{Color: true})
 	for _, want := range []string{
 		"\x1b[1;31mCRITICAL\x1b[0m",
@@ -557,5 +563,89 @@ func TestTableRowSeparators(t *testing.T) {
 		if last := block[len(block)-2]; strings.HasPrefix(last, "│ ─") {
 			t.Fatalf("table %d must not end with a row separator:\n%s", i, strings.Join(block, "\n"))
 		}
+	}
+}
+
+// setPrintColor sets pterm's global colour switch for one test. Tests that
+// call it must not run in parallel.
+func setPrintColor(t *testing.T, on bool) {
+	t.Helper()
+	prev := pterm.PrintColor
+	pterm.PrintColor = on
+	t.Cleanup(func() { pterm.PrintColor = prev })
+}
+
+var sgrPattern = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
+func TestTableColourOnlyAddsSGR(t *testing.T) {
+	for _, printColor := range []bool{false, true} {
+		setPrintColor(t, printColor)
+		d := fullDigest()
+		d.Anomalies = append(d.Anomalies,
+			anomaly("M", model.SeverityMedium, "m", strings.Repeat("wrapped summary text ", 4)),
+			anomaly("L", model.SeverityLow, "l", "s"))
+		plain := renderTable(t, d, Options{})
+		colour := renderTable(t, d, Options{Color: true})
+		if plain == colour {
+			t.Fatalf("PrintColor=%v: colour output has no SGR", printColor)
+		}
+		if got := sgrPattern.ReplaceAllString(colour, ""); got != plain {
+			t.Fatalf("PrintColor=%v: visible text differs:\n%s\n---\n%s", printColor, got, plain)
+		}
+		for _, want := range []string{"│ \x1b[33mMEDIUM\x1b[0m   │", "│ \x1b[2mLOW\x1b[0m      │"} {
+			if !strings.Contains(colour, want) {
+				t.Fatalf("PrintColor=%v: missing %q in:\n%q", printColor, want, colour)
+			}
+		}
+	}
+}
+
+func TestTableConcurrentRenders(t *testing.T) {
+	d := fullDigest()
+	want := map[bool][]byte{}
+	for _, c := range []bool{false, true} {
+		out, err := Table(d.Clone(), Options{Color: c})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want[c] = out
+	}
+
+	var wg sync.WaitGroup
+	errs := make(chan string, 64)
+	for i := 0; i < 32; i++ {
+		c := i%2 == 0
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			out, err := Table(d.Clone(), Options{Color: c})
+			if err != nil || !bytes.Equal(out, want[c]) {
+				errs <- fmt.Sprintf("color=%v: err=%v, output differs", c, err)
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for e := range errs {
+		t.Fatal(e)
+	}
+}
+
+func TestTableSanitizesFormatCharacters(t *testing.T) {
+	d := model.NewDigest("terraform")
+	d.HasChanges = true
+	d.Anomalies = []model.Anomaly{anomaly("A", model.SeverityHigh, "a", "x\u202ey\u200bz\u2066w\u200fv")}
+	out := renderTable(t, d, Options{})
+	if !strings.Contains(out, "x\uFFFDy\uFFFDz\uFFFDw\uFFFDv") {
+		t.Fatalf("format characters must become U+FFFD:\n%q", out)
+	}
+}
+
+func TestTableUnknownAnalyzerVersion(t *testing.T) {
+	d := model.NewDigest("terraform")
+	d.Metadata.AnalyzerVersion = ""
+	out := renderTable(t, d, Options{})
+	if !strings.Contains(out, "Tool unknown · Format unknown · Analyzer unknown\n") {
+		t.Fatalf("missing unknown analyzer version:\n%s", out)
 	}
 }

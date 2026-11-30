@@ -59,7 +59,9 @@ func RenderWithOptions(d *model.Digest, format string, maxOutputBytes int, opts 
 			return encodeMarkdownRaw(dig, adapter)
 		})
 	case FormatTable:
-		return renderWithBudgetMeta(d, maxOutputBytes, adapter, func(dig *model.Digest) ([]byte, error) {
+		// The table is already a short summary and never shows the change
+		// entries a budget trims, so maxOutputBytes does not apply.
+		return renderWithBudgetMeta(d, 0, nil, func(dig *model.Digest) ([]byte, error) {
 			return encodeTableRaw(dig, opts)
 		})
 	default:
