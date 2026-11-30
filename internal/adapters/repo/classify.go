@@ -85,6 +85,7 @@ func classify(files []*DiffFile, riskOverrides map[string]model.RiskTier, digest
 	}
 	digest.Stats[model.StatRepoLockfiles] = len(rc.LockfileSummaries)
 	rc.EnsureSlices()
+	digest.HasChanges = hasChanges(digest, rc)
 }
 
 // buildDetectContext constructs the detector context passed to registered Repo detectors.
@@ -134,7 +135,13 @@ func FinalizeChanges(digest *model.Digest, explained map[string]struct{}, cfg *c
 		applyFilter(digest, rc, filter)
 	}
 
-	digest.HasChanges = digest.Stats[model.StatRepoFilesChanged] > 0 ||
+	digest.HasChanges = hasChanges(digest, rc)
+}
+
+// hasChanges reports whether the digest carries any repository change.
+// It runs after classify (so rules see it) and again after --filter in FinalizeChanges.
+func hasChanges(digest *model.Digest, rc *model.RepoChanges) bool {
+	return digest.Stats[model.StatRepoFilesChanged] > 0 ||
 		len(rc.Files) > 0 ||
 		len(rc.VersionChanges) > 0 ||
 		len(rc.LockfileSummaries) > 0

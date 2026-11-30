@@ -206,6 +206,7 @@ func classify(
 	for _, item := range input.DriftItems {
 		driftChanges = append(driftChanges, item.RC)
 	}
+	digest.HasChanges = hasChanges(digest, tc)
 	return managedChanges, driftChanges
 }
 
@@ -274,7 +275,13 @@ func FinalizeChanges(digest *model.Digest, explained map[string]struct{}, cfg *c
 		applyFilter(digest, tc, filter)
 	}
 
-	digest.HasChanges = digest.Stats[model.StatCreate]+
+	digest.HasChanges = hasChanges(digest, tc)
+}
+
+// hasChanges reports whether the digest carries any actionable Terraform change.
+// It runs after classify (so rules see it) and again after --filter in FinalizeChanges.
+func hasChanges(digest *model.Digest, tc *model.TerraformChanges) bool {
+	return digest.Stats[model.StatCreate]+
 		digest.Stats[model.StatUpdate]+
 		digest.Stats[model.StatReplace]+
 		digest.Stats[model.StatDelete]+

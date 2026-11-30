@@ -545,3 +545,42 @@ rules:
 		t.Fatalf("web[0] was collapsed despite rule anomaly: %+v", got)
 	}
 }
+
+func TestRulesSeeHasChangesMetaContextAndRespectFilter(t *testing.T) {
+	cfgYAML := []byte(`
+rules:
+  - name: in-scope
+    adapter: repo
+    when: 'data.digest.has_changes && meta.ticket == "PLAT-7" && context.adapter == "repo"'
+    code: RULE_IN_SCOPE
+    severity: HIGH
+    address: go.mod
+    summary: in scope of --filter
+  - name: out-of-scope
+    adapter: repo
+    when: 'data.digest.has_changes && meta.ticket == "PLAT-7" && context.adapter == "repo"'
+    code: RULE_OUT_OF_SCOPE
+    severity: HIGH
+    address: Dockerfile
+    summary: outside --filter
+`)
+	res, err := anydiff.Digest(context.Background(), anydiff.ModeRepo,
+		anydiff.WithInputPath("../../testdata/repo/version_drift_and_major.diff"),
+		anydiff.WithConfigBytes(cfgYAML),
+		anydiff.WithHookMeta(map[string]any{"ticket": "PLAT-7"}),
+		anydiff.WithFilter("go.mod"),
+	)
+	if err != nil {
+		t.Fatalf("Digest: %v", err)
+	}
+	codes := anomalyCodes(res.Digest)
+	if _, ok := codes["RULE_IN_SCOPE"]; !ok {
+		t.Fatalf("expected RULE_IN_SCOPE (rule saw has_changes=true, meta, context.adapter), got %+v", res.Digest.Anomalies)
+	}
+	if _, ok := codes["RULE_OUT_OF_SCOPE"]; ok {
+		t.Fatalf("expected RULE_OUT_OF_SCOPE removed by --filter, got %+v", res.Digest.Anomalies)
+	}
+	if !res.Digest.HasChanges {
+		t.Fatal("expected final digest has_changes=true")
+	}
+}

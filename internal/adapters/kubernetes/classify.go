@@ -139,6 +139,7 @@ func classify(
 		}
 	}
 
+	digest.HasChanges = hasChanges(digest)
 	return classified
 }
 
@@ -226,7 +227,13 @@ func FinalizeChanges(digest *model.Digest, explained map[string]struct{}, cfg *c
 		applyK8sFilter(digest, kc, filter)
 	}
 
-	digest.HasChanges = digest.Stats[model.K8sStatCreate]+
+	digest.HasChanges = hasChanges(digest)
+}
+
+// hasChanges reports whether the digest carries any Kubernetes change.
+// It runs after classify (so rules see it) and again after --filter in FinalizeChanges.
+func hasChanges(digest *model.Digest) bool {
+	return digest.Stats[model.K8sStatCreate]+
 		digest.Stats[model.K8sStatUpdate]+
 		digest.Stats[model.K8sStatDelete] > 0
 }
