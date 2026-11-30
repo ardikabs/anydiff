@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/ardikabs/anydiff/pkg/config"
+	"github.com/ardikabs/anydiff/pkg/hook"
 	"github.com/ardikabs/anydiff/pkg/model"
 )
 
@@ -16,6 +17,16 @@ type DetectContext struct {
 	RiskTierOverrides map[string]model.RiskTier
 	Explained         map[string]struct{}
 	AdapterData       any
+
+	// Anomalies holds the findings raised so far in this run; RunAll appends each
+	// detector's output before invoking the next one.
+	Anomalies []model.Anomaly
+	// Hook is the run's hook envelope context, exposed to rule detectors.
+	Hook hook.HookContext
+	// Meta is a read-only copy of the run's hook metadata.
+	Meta map[string]any
+	// Glossary collects descriptors that detectors only learn at run time (exec rules).
+	Glossary map[string]model.AnomalyDescriptor
 }
 
 // Detector inspects a classified adapter context and emits zero or more anomalies.
@@ -55,6 +66,19 @@ func (r *Registry) Register(d Detector) {
 	}
 }
 
+// Clone returns an independent copy of r; registering onto the clone never affects r.
+func (r *Registry) Clone() *Registry {
+	out := NewRegistry()
+	if r == nil {
+		return out
+	}
+	out.detectors = append(out.detectors, r.detectors...)
+	for k, v := range r.glossary {
+		out.glossary[k] = v
+	}
+	return out
+}
+
 // Detectors returns a copy of registered detectors in execution order.
 func (r *Registry) Detectors() []Detector {
 	if r == nil {
@@ -77,7 +101,8 @@ func (r *Registry) Glossary() map[string]model.AnomalyDescriptor {
 	return out
 }
 
-// RunAll executes every registered detector sequentially in registration order.
+// RunAll executes every registered detector sequentially in registration order and
+// returns only the anomalies they raised. ctx.Anomalies grows as detectors report.
 func (r *Registry) RunAll(ctx *DetectContext) ([]model.Anomaly, error) {
 	if r == nil || ctx == nil {
 		return nil, nil
@@ -99,6 +124,7 @@ func (r *Registry) RunAll(ctx *DetectContext) ([]model.Anomaly, error) {
 			return nil, fmt.Errorf("detector %s: %w", d.Name(), err)
 		}
 		all = append(all, found...)
+		ctx.Anomalies = append(ctx.Anomalies, found...)
 	}
 	return all, nil
 }

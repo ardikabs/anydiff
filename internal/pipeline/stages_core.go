@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/ardikabs/anydiff/internal/render"
@@ -80,6 +81,12 @@ func (DetectStage) Run(_ context.Context, s *State) error {
 		reg = s.Adapter.DefaultDetectors()
 	}
 	detectCtx := s.Adapter.BuildDetectContext(s)
+	if detectCtx != nil {
+		detectCtx.Anomalies = append([]model.Anomaly(nil), s.Digest.Anomalies...)
+		detectCtx.Hook = s.HookCtx
+		detectCtx.Meta = maps.Clone(s.Meta)
+		detectCtx.Glossary = make(map[string]model.AnomalyDescriptor)
+	}
 	detected, err := reg.RunAll(detectCtx)
 	if err != nil {
 		return err
@@ -87,6 +94,7 @@ func (DetectStage) Run(_ context.Context, s *State) error {
 	s.Digest.Anomalies = append(s.Digest.Anomalies, detected...)
 	if detectCtx != nil {
 		s.Explained = detectCtx.Explained
+		mergeGlossaryEntries(s.HookGlossary, detectCtx.Glossary)
 	}
 	return nil
 }

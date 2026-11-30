@@ -18,55 +18,82 @@ import (
 
 const defaultExecTimeout = 5 * time.Second
 
-func newExecHook(cfg config.HookConfig, stderr io.Writer) HookFunc {
-	timeout := cfg.Timeout
+// ExecSpec describes an external command that receives a HookRequest on stdin.
+type ExecSpec struct {
+	// Name labels the command in error messages, for example `hook "x"`.
+	Name    string
+	Command []string
+	// Timeout bounds the run; zero or negative means 5s.
+	Timeout time.Duration
+	// Env entries are appended to the inherited environment in sorted key order.
+	Env map[string]string
+}
+
+// RunExec encodes req as JSON on the command's stdin, streams its stderr to
+// stderr (nil discards it), and returns stdout with surrounding whitespace trimmed.
+func RunExec(ctx context.Context, spec ExecSpec, req *HookRequest, stderr io.Writer) ([]byte, error) {
+	if len(spec.Command) == 0 {
+		return nil, fmt.Errorf("%s has no command", spec.Name)
+	}
+	timeout := spec.Timeout
 	if timeout <= 0 {
 		timeout = defaultExecTimeout
 	}
-	cmdArgs := append([]string{}, cfg.Command...)
-	envOverrides := cfg.Env
 	if stderr == nil {
 		stderr = io.Discard
 	}
 
+	var reqBuf bytes.Buffer
+	enc := json.NewEncoder(&reqBuf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(req); err != nil {
+		return nil, fmt.Errorf("marshal hook request: %w", err)
+	}
+
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(runCtx, spec.Command[0], spec.Command[1:]...)
+	cmd.Stdin = &reqBuf
+	var stdoutBuf bytes.Buffer
+	cmd.Stdout = &stdoutBuf
+	cmd.Stderr = stderr
+
+	if len(spec.Env) > 0 {
+		env := os.Environ()
+		keys := make([]string, 0, len(spec.Env))
+		for k := range spec.Env {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			env = append(env, k+"="+spec.Env[k])
+		}
+		cmd.Env = env
+	}
+
+	if err := cmd.Run(); err != nil {
+		if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+			return nil, fmt.Errorf("%s timed out after %s", spec.Name, timeout)
+		}
+		return nil, fmt.Errorf("%s failed: %w", spec.Name, err)
+	}
+	return bytes.TrimSpace(stdoutBuf.Bytes()), nil
+}
+
+func newExecHook(cfg config.HookConfig, stderr io.Writer) HookFunc {
+	spec := ExecSpec{
+		Name:    fmt.Sprintf("hook %q", cfg.Name),
+		Command: append([]string{}, cfg.Command...),
+		Timeout: cfg.Timeout,
+		Env:     cfg.Env,
+	}
+
 	return func(ctx context.Context, req *HookRequest) (*HookResponse, error) {
-		var reqBuf bytes.Buffer
-		enc := json.NewEncoder(&reqBuf)
-		enc.SetEscapeHTML(false)
-		if err := enc.Encode(req); err != nil {
-			return nil, fmt.Errorf("marshal hook request: %w", err)
+		trimmed, err := RunExec(ctx, spec, req, stderr)
+		if err != nil {
+			return nil, err
 		}
-
-		runCtx, cancel := context.WithTimeout(ctx, timeout)
-		defer cancel()
-
-		cmd := exec.CommandContext(runCtx, cmdArgs[0], cmdArgs[1:]...)
-		cmd.Stdin = &reqBuf
-		var stdoutBuf bytes.Buffer
-		cmd.Stdout = &stdoutBuf
-		cmd.Stderr = stderr
-
-		if len(envOverrides) > 0 {
-			env := os.Environ()
-			keys := make([]string, 0, len(envOverrides))
-			for k := range envOverrides {
-				keys = append(keys, k)
-			}
-			sort.Strings(keys)
-			for _, k := range keys {
-				env = append(env, k+"="+envOverrides[k])
-			}
-			cmd.Env = env
-		}
-
-		if err := cmd.Run(); err != nil {
-			if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
-				return nil, fmt.Errorf("hook %q timed out after %s", cfg.Name, timeout)
-			}
-			return nil, fmt.Errorf("hook %q failed: %w", cfg.Name, err)
-		}
-
-		trimmed := bytes.TrimSpace(stdoutBuf.Bytes())
 		if len(trimmed) == 0 {
 			return &HookResponse{Action: "continue"}, nil
 		}

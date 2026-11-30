@@ -13,6 +13,7 @@ import (
 	"github.com/ardikabs/anydiff/internal/adapters/terraform"
 	"github.com/ardikabs/anydiff/internal/pipeline"
 	"github.com/ardikabs/anydiff/internal/render"
+	"github.com/ardikabs/anydiff/internal/rule"
 	"github.com/ardikabs/anydiff/pkg/config"
 	"github.com/ardikabs/anydiff/pkg/hook"
 	"github.com/ardikabs/anydiff/pkg/model"
@@ -80,6 +81,11 @@ func Digest(ctx context.Context, mode Mode, opts ...Option) (*Result, error) {
 		return nil, err
 	}
 
+	rules, err := rule.Build(adapterName, cfg.Rules, o.enableConfigExec, o.hookStderr)
+	if err != nil {
+		return nil, err
+	}
+
 	rawInput, err := parseAdapterInput(adapterName, o.input, o.base)
 	if err != nil {
 		return nil, err
@@ -93,7 +99,7 @@ func Digest(ctx context.Context, mode Mode, opts ...Option) (*Result, error) {
 		Format:           formatNorm,
 		FailOn:           failOn,
 		MaxOutputBytes:   cfg.MaxOutputBytes,
-		DetectorRegistry: adapter.DefaultDetectors(),
+		DetectorRegistry: rule.NewRegistry(adapter.DefaultDetectors(), cfg.BuiltinDetectors, rules),
 		HookRunner:       runner,
 		HookMeta:         o.hookMeta,
 	})

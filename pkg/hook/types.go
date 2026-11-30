@@ -24,6 +24,10 @@ const (
 	StagePostAnalyze  Stage = "post_analyze"
 	StagePreRender    Stage = "pre_render"
 	StagePostRender   Stage = "post_render"
+
+	// StageDetect labels requests sent to config rules during the detect stage.
+	// It is not a hook stage, so AllStages and ParseStage do not include it.
+	StageDetect Stage = "detect"
 )
 
 // AllStages returns the 6 pipeline stages in deterministic execution order.

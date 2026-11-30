@@ -12,9 +12,15 @@ import (
 	"github.com/ardikabs/anydiff/pkg/model"
 
 	"github.com/expr-lang/expr"
+	"github.com/expr-lang/expr/vm"
 )
 
-func newExprHook(cfg config.HookConfig) (HookFunc, error) {
+// CompileWhen compiles a boolean expr-lang `when` expression against the
+// HookRequest envelope (schema_version, stage, context, data, meta). Unknown
+// identifiers and missing map keys evaluate to nil; member access on a nil value
+// still errors unless the expression uses ?. (for example data.x?.y).
+// label names the owner in error messages, for example `hook "x"`.
+func CompileWhen(label, when string) (*vm.Program, error) {
 	protoEnv := map[string]any{
 		"schema_version": "",
 		"stage":          "",
@@ -24,13 +30,39 @@ func newExprHook(cfg config.HookConfig) (HookFunc, error) {
 	}
 
 	program, err := expr.Compile(
-		cfg.When,
+		when,
 		expr.Env(protoEnv),
 		expr.AllowUndefinedVariables(),
 		expr.AsBool(),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("compile expr hook %q (%q): %w", cfg.Name, cfg.When, err)
+		return nil, fmt.Errorf("compile expr %s (%q): %w", label, when, err)
+	}
+	return program, nil
+}
+
+// EvalWhen runs a program compiled by CompileWhen against req, converted to its
+// JSON form so expressions use the same snake_case keys hooks receive on stdin.
+func EvalWhen(p *vm.Program, req *HookRequest) (bool, error) {
+	envMap, err := requestToExprEnv(req)
+	if err != nil {
+		return false, fmt.Errorf("normalize env: %w", err)
+	}
+	out, err := expr.Run(p, envMap)
+	if err != nil {
+		return false, err
+	}
+	matched, ok := out.(bool)
+	if !ok {
+		return false, fmt.Errorf("returned non-boolean %T", out)
+	}
+	return matched, nil
+}
+
+func newExprHook(cfg config.HookConfig) (HookFunc, error) {
+	program, err := CompileWhen(fmt.Sprintf("hook %q", cfg.Name), cfg.When)
+	if err != nil {
+		return nil, err
 	}
 
 	action := strings.ToLower(strings.TrimSpace(cfg.Action))
@@ -39,19 +71,9 @@ func newExprHook(cfg config.HookConfig) (HookFunc, error) {
 	}
 
 	return func(ctx context.Context, req *HookRequest) (*HookResponse, error) {
-		envMap, err := requestToExprEnv(req)
-		if err != nil {
-			return nil, fmt.Errorf("normalize expr hook %q env: %w", cfg.Name, err)
-		}
-
-		out, err := expr.Run(program, envMap)
+		matched, err := EvalWhen(program, req)
 		if err != nil {
 			return nil, fmt.Errorf("evaluate expr hook %q: %w", cfg.Name, err)
-		}
-
-		matched, ok := out.(bool)
-		if !ok {
-			return nil, fmt.Errorf("expr hook %q returned non-boolean %T", cfg.Name, out)
 		}
 		if !matched {
 			return &HookResponse{Action: "continue"}, nil

@@ -3,6 +3,7 @@ package anydiff_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -356,5 +357,189 @@ func TestRenderStandalone(t *testing.T) {
 	}
 	if _, _, err := anydiff.Render(res.Digest, anydiff.FormatJSON, -5); err == nil {
 		t.Fatal("expected error for negative maxOutputBytes")
+	}
+}
+
+func anomalyCodes(d *model.Digest) map[string]model.Anomaly {
+	out := make(map[string]model.Anomaly, len(d.Anomalies))
+	for _, a := range d.Anomalies {
+		out[a.Code] = a
+	}
+	return out
+}
+
+func TestRulesDoNotLeakAcrossRuns(t *testing.T) {
+	ruleCfg := []byte(`
+rules:
+  - name: always
+    when: "true"
+    code: LEAK_CHECK
+    severity: LOW
+    summary: always fires
+`)
+	planPath := "../../testdata/terraform/import_and_forget.json"
+
+	first, err := anydiff.Digest(context.Background(), anydiff.ModeTerraform,
+		anydiff.WithInputPath(planPath),
+		anydiff.WithConfigBytes(ruleCfg),
+	)
+	if err != nil {
+		t.Fatalf("Digest with rule: %v", err)
+	}
+	if _, ok := anomalyCodes(first.Digest)["LEAK_CHECK"]; !ok {
+		t.Fatalf("expected LEAK_CHECK on first run, got %+v", first.Digest.Anomalies)
+	}
+	if first.Digest.AnomalyGlossary["LEAK_CHECK"].Source != "rule:always" {
+		t.Fatalf("unexpected glossary entry: %+v", first.Digest.AnomalyGlossary["LEAK_CHECK"])
+	}
+
+	second, err := anydiff.Digest(context.Background(), anydiff.ModeTerraform,
+		anydiff.WithInputPath(planPath),
+	)
+	if err != nil {
+		t.Fatalf("Digest without rule: %v", err)
+	}
+	if _, ok := anomalyCodes(second.Digest)["LEAK_CHECK"]; ok {
+		t.Fatal("rule from the first run leaked into the second run")
+	}
+	if _, ok := second.Digest.AnomalyGlossary["LEAK_CHECK"]; ok {
+		t.Fatal("rule glossary from the first run leaked into the second run")
+	}
+}
+
+func TestBuiltinDetectorsFalseRunsOnlyRules(t *testing.T) {
+	snapshot := "../../testdata/k8s/snapshot_risks.yaml"
+
+	baseline, err := anydiff.Digest(context.Background(), anydiff.ModeKubernetes, anydiff.WithInputPath(snapshot))
+	if err != nil {
+		t.Fatalf("baseline Digest: %v", err)
+	}
+	builtinFired := false
+	for _, a := range baseline.Digest.Anomalies {
+		if strings.HasPrefix(a.Code, "K8S_") {
+			builtinFired = true
+		}
+	}
+	if !builtinFired {
+		t.Fatalf("fixture no longer fires K8S_* built-ins: %+v", baseline.Digest.Anomalies)
+	}
+
+	res, err := anydiff.Digest(context.Background(), anydiff.ModeKubernetes,
+		anydiff.WithInputPath(snapshot),
+		anydiff.WithConfigBytes([]byte(`
+builtin_detectors: false
+rules:
+  - name: only-rule
+    adapter: k8s
+    when: "true"
+    code: ONLY_RULE
+    severity: MEDIUM
+    summary: only rule
+`)),
+	)
+	if err != nil {
+		t.Fatalf("Digest: %v", err)
+	}
+	if len(res.Digest.Anomalies) != 1 || res.Digest.Anomalies[0].Code != "ONLY_RULE" {
+		t.Fatalf("expected only ONLY_RULE, got %+v", res.Digest.Anomalies)
+	}
+}
+
+func TestRulePolicyOverrides(t *testing.T) {
+	res, err := anydiff.Digest(context.Background(), anydiff.ModeTerraform,
+		anydiff.WithInputPath("../../testdata/terraform/import_and_forget.json"),
+		anydiff.WithConfigBytes([]byte(`
+anomalies:
+  disabled: [RULE_A]
+  severity_overrides:
+    RULE_B: LOW
+rules:
+  - name: a
+    when: "true"
+    code: RULE_A
+    severity: HIGH
+    summary: rule a
+  - name: b
+    when: "true"
+    code: RULE_B
+    severity: CRITICAL
+    summary: rule b
+`)),
+	)
+	if err != nil {
+		t.Fatalf("Digest: %v", err)
+	}
+	codes := anomalyCodes(res.Digest)
+	if _, ok := codes["RULE_A"]; ok {
+		t.Fatal("RULE_A should be removed by anomalies.disabled")
+	}
+	b, ok := codes["RULE_B"]
+	if !ok || b.Severity != model.SeverityLow {
+		t.Fatalf("RULE_B severity override not applied: %+v", res.Digest.Anomalies)
+	}
+}
+
+func TestRuleAnomalyProtectsFromCollapse(t *testing.T) {
+	var rcs []string
+	for i := 0; i < 6; i++ {
+		rcs = append(rcs, fmt.Sprintf(`{
+      "address": "module.app.aws_instance.web[%d]",
+      "module_address": "module.app",
+      "mode": "managed",
+      "type": "aws_instance",
+      "name": "web",
+      "index": %d,
+      "change": {"actions": ["create"], "before": null, "after": {"instance_type": "t3.micro"}}
+    }`, i, i))
+	}
+	plan := []byte(`{
+  "format_version": "1.2",
+  "terraform_version": "1.9.8",
+  "prior_state": {"format_version": "1.0", "values": {"root_module": {"child_modules": [{"address": "module.app"}]}}},
+  "resource_changes": [` + strings.Join(rcs, ",") + `]
+}`)
+	baseCfg := `
+thresholds:
+  collapse_count: 5
+`
+	additions := func(cfgYAML string) []model.ModuleAddition {
+		t.Helper()
+		res, err := anydiff.Digest(context.Background(), anydiff.ModeTerraform,
+			anydiff.WithInputBytes(plan),
+			anydiff.WithConfigBytes([]byte(cfgYAML)),
+		)
+		if err != nil {
+			t.Fatalf("Digest: %v", err)
+		}
+		return model.TerraformChangesFromDigest(res.Digest).Creations.ExistingModuleAdditions
+	}
+
+	if got := additions(baseCfg); len(got) != 1 || !got[0].Collapsed || got[0].Count != 6 {
+		t.Fatalf("control: expected all 6 creates collapsed, got %+v", got)
+	}
+
+	got := additions(baseCfg + `
+rules:
+  - name: flag-web0
+    when: "true"
+    code: FLAG_WEB0
+    severity: MEDIUM
+    address: "module.app.aws_instance.web[0]"
+    summary: web[0] flagged
+`)
+	if len(got) != 2 {
+		t.Fatalf("expected 1 collapsed group + protected web[0], got %+v", got)
+	}
+	protected := false
+	for _, a := range got {
+		if !a.Collapsed && a.Address == "module.app.aws_instance.web[0]" {
+			protected = true
+		}
+		if a.Collapsed && a.Count != 5 {
+			t.Fatalf("expected collapsed count 5, got %+v", a)
+		}
+	}
+	if !protected {
+		t.Fatalf("web[0] was collapsed despite rule anomaly: %+v", got)
 	}
 }
