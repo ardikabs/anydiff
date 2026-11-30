@@ -1,7 +1,10 @@
 package config
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -359,7 +362,9 @@ func LoadBytes(data []byte) (*Config, error) {
 	}
 
 	var raw rawConfig
-	if err := yaml.Unmarshal(data, &raw); err != nil {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&raw); err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
 	}
 
@@ -683,6 +688,12 @@ func validateRuleEntry(idx int, e rawRuleEntry) (RuleConfig, error) {
 		}
 		if len(e.Command) > 0 {
 			return RuleConfig{}, errorf("expr rule cannot specify 'command'")
+		}
+		if strings.TrimSpace(e.Timeout) != "" {
+			return RuleConfig{}, errorf("expr rule cannot specify 'timeout'")
+		}
+		if len(e.Env) > 0 {
+			return RuleConfig{}, errorf("expr rule cannot specify 'env'")
 		}
 		if rc.Code == "" {
 			return RuleConfig{}, errorf("expr rule requires 'code'")

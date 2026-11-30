@@ -500,6 +500,25 @@ rules:
     command: ["x"]
     timeout: soon
 `},
+		{"expr with timeout", `
+rules:
+  - name: a
+    when: 'true'
+    timeout: 5s
+    code: X
+    severity: low
+    summary: s
+`},
+		{"expr with env", `
+rules:
+  - name: a
+    when: 'true'
+    env:
+      FOO: bar
+    code: X
+    severity: low
+    summary: s
+`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -507,8 +526,54 @@ rules:
 			if err == nil {
 				t.Fatal("LoadBytes() error = nil, want error")
 			}
-			if !strings.Contains(err.Error(), "rules[") {
-				t.Fatalf("error %q does not contain %q", err, "rules[")
+			want := "rules["
+			if strings.Contains(tc.yaml, "name: a") {
+				want = "rules[0] (a):"
+				if tc.name == "duplicate name" {
+					want = "rules[1] (a):"
+				}
+			}
+			if !strings.Contains(err.Error(), want) {
+				t.Fatalf("error %q does not contain %q", err, want)
+			}
+		})
+	}
+}
+
+func TestLoadBytesRejectsUnknownKeys(t *testing.T) {
+	cases := []struct {
+		name string
+		yaml string
+		want string
+	}{
+		{"old emit_anomaly on pre_render hook", `
+hooks:
+  pre_render:
+    - name: legacy
+      type: expr
+      when: 'true'
+      emit_anomaly:
+        code: X
+        severity: HIGH
+        summary: s
+`, "field emit_anomaly not found"},
+		{"top-level typo", `
+rule:
+  - name: a
+    when: 'true'
+    code: X
+    severity: low
+    summary: s
+`, "field rule not found"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := LoadBytes([]byte(tc.yaml))
+			if err == nil {
+				t.Fatal("LoadBytes() error = nil, want error")
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error %q does not contain %q", err, tc.want)
 			}
 		})
 	}
@@ -521,5 +586,11 @@ func TestAnalyzeStagesUnknown(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "unknown stage") {
 			t.Fatalf("expected unknown stage error for %s, got %v", stage, err)
 		}
+	}
+}
+
+func TestLoadBytesCommentOnly(t *testing.T) {
+	if _, err := LoadBytes([]byte("# all defaults\n")); err != nil {
+		t.Fatalf("LoadBytes(comment only) error = %v, want nil", err)
 	}
 }
