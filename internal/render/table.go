@@ -212,12 +212,12 @@ func writeTableAnomalies(b *strings.Builder, anomalies []model.Anomaly, color bo
 		row := []string{
 			sgr(color, severityCode(a.Severity), wrapCell(string(a.Severity), 0)),
 			wrapCell(a.Code, 0),
-			wrapCell(strings.TrimSpace(a.Address), wrapWidthAddress),
+			wrapCell(a.Address, wrapWidthAddress),
 		}
 		if hasTier {
 			row = append(row, wrapCell(string(a.RiskTier), 0))
 		}
-		row = append(row, wrapCell(strings.TrimSpace(a.Summary), wrapWidthSummary))
+		row = append(row, wrapCell(a.Summary, wrapWidthSummary))
 		rows = append(rows, row)
 	}
 
@@ -324,11 +324,13 @@ func sanitizeLine(s string) string {
 	return strings.ReplaceAll(sanitize(s), "\n", " ")
 }
 
-// wrapCell sanitizes s and word-wraps it to width display columns, joining
-// the lines with "\n" (pterm renders these as multi-line rows). Words wider
-// than width are hard-broken. width <= 0 only splits on embedded newlines.
+// wrapCell sanitizes and trims s, then word-wraps it to width display
+// columns, joining the lines with "\n" (pterm renders these as multi-line
+// rows). Trimming after sanitizing drops leading/trailing blank rows while a
+// stray control character still shows as U+FFFD. Words wider than width are
+// hard-broken. width <= 0 only splits on embedded newlines.
 func wrapCell(s string, width int) string {
-	paragraphs := strings.Split(sanitize(s), "\n")
+	paragraphs := strings.Split(strings.TrimSpace(sanitize(s)), "\n")
 	lines := make([]string, 0, len(paragraphs))
 	for _, p := range paragraphs {
 		if width <= 0 {
