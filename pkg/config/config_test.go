@@ -3,7 +3,9 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/ardikabs/anydiff/pkg/model"
 )
@@ -319,5 +321,202 @@ drift:
 	}
 	if !replaced.IsProviderManagedDriftAttribute("aws_db_instance", "only_computed") {
 		t.Fatal("expected only_computed in replaced provider_managed_attributes")
+	}
+}
+
+func TestLoadRulesConfig(t *testing.T) {
+	cfg, err := LoadBytes([]byte(`
+rules:
+  - name: deploy-replicas
+    adapter: k8s
+    when: 'true'
+    code: k8s_x
+    severity: high
+    risk_tier: network
+    summary: replicas changed
+  - name: external-check
+    type: exec
+    command: ["./check.sh"]
+`))
+	if err != nil {
+		t.Fatalf("LoadBytes() error = %v", err)
+	}
+	if len(cfg.Rules) != 2 {
+		t.Fatalf("len(Rules) = %d, want 2", len(cfg.Rules))
+	}
+	r0 := cfg.Rules[0]
+	if r0.Code != "K8S_X" || r0.Adapter != "kubernetes" || r0.Type != "expr" {
+		t.Fatalf("Rules[0] = %+v, want Code=K8S_X Adapter=kubernetes Type=expr", r0)
+	}
+	if r0.Severity != model.SeverityHigh || r0.RiskTier != model.RiskTierNetwork || r0.OnError != "fail" {
+		t.Fatalf("Rules[0] = %+v, want Severity=HIGH RiskTier=NETWORK OnError=fail", r0)
+	}
+	if !r0.MatchesAdapter("k8s") || r0.MatchesAdapter("terraform") {
+		t.Fatal("Rules[0].MatchesAdapter mismatch")
+	}
+	r1 := cfg.Rules[1]
+	if r1.Timeout != 5*time.Second || r1.Type != "exec" || r1.Command[0] != "./check.sh" {
+		t.Fatalf("Rules[1] = %+v, want exec with 5s timeout", r1)
+	}
+	if !r1.MatchesAdapter("terraform") {
+		t.Fatal("Rules[1] without adapter should match all adapters")
+	}
+	if !cfg.BuiltinDetectors {
+		t.Fatal("BuiltinDetectors = false, want true by default")
+	}
+	if !Default().BuiltinDetectors {
+		t.Fatal("Default().BuiltinDetectors = false, want true")
+	}
+}
+
+func TestBuiltinDetectorsToggle(t *testing.T) {
+	cfg, err := LoadBytes([]byte("builtin_detectors: false\n"))
+	if err != nil {
+		t.Fatalf("LoadBytes() error = %v", err)
+	}
+	if cfg.BuiltinDetectors {
+		t.Fatal("BuiltinDetectors = true, want false")
+	}
+}
+
+func TestInvalidRulesConfig(t *testing.T) {
+	cases := []struct {
+		name string
+		yaml string
+	}{
+		{"missing name", `
+rules:
+  - when: 'true'
+    code: X
+    severity: low
+    summary: s
+`},
+		{"duplicate name", `
+rules:
+  - name: a
+    when: 'true'
+    code: X
+    severity: low
+    summary: s
+  - name: a
+    when: 'true'
+    code: Y
+    severity: low
+    summary: s
+`},
+		{"expr missing when", `
+rules:
+  - name: a
+    code: X
+    severity: low
+    summary: s
+`},
+		{"expr missing summary", `
+rules:
+  - name: a
+    when: 'true'
+    code: X
+    severity: low
+`},
+		{"expr missing code", `
+rules:
+  - name: a
+    when: 'true'
+    severity: low
+    summary: s
+`},
+		{"expr missing severity", `
+rules:
+  - name: a
+    when: 'true'
+    code: X
+    summary: s
+`},
+		{"expr with command", `
+rules:
+  - name: a
+    when: 'true'
+    command: ["x"]
+    code: X
+    severity: low
+    summary: s
+`},
+		{"exec missing command", `
+rules:
+  - name: a
+    type: exec
+`},
+		{"exec with when", `
+rules:
+  - name: a
+    type: exec
+    command: ["x"]
+    when: 'true'
+`},
+		{"exec bad severity", `
+rules:
+  - name: a
+    type: exec
+    command: ["x"]
+    severity: urgent
+`},
+		{"bad severity", `
+rules:
+  - name: a
+    when: 'true'
+    code: X
+    severity: urgent
+    summary: s
+`},
+		{"bad risk_tier", `
+rules:
+  - name: a
+    when: 'true'
+    code: X
+    severity: low
+    risk_tier: spicy
+    summary: s
+`},
+		{"bad adapter", `
+rules:
+  - name: a
+    adapter: helm
+    when: 'true'
+    code: X
+    severity: low
+    summary: s
+`},
+		{"bad on_error", `
+rules:
+  - name: a
+    when: 'true'
+    code: X
+    severity: low
+    summary: s
+    on_error: explode
+`},
+		{"bad type", `
+rules:
+  - name: a
+    type: wasm
+`},
+		{"bad timeout", `
+rules:
+  - name: a
+    type: exec
+    command: ["x"]
+    timeout: soon
+`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := LoadBytes([]byte(tc.yaml))
+			if err == nil {
+				t.Fatal("LoadBytes() error = nil, want error")
+			}
+			if !strings.Contains(err.Error(), "rules[") {
+				t.Fatalf("error %q does not contain %q", err, "rules[")
+			}
+		})
 	}
 }
