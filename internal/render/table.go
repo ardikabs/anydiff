@@ -13,10 +13,11 @@ import (
 
 // Fixed wrap widths, in display columns, for the table encoder's long cells.
 const (
-	wrapWidthSummary      = 40
+	wrapWidthSummary      = 36
 	wrapWidthAddress      = 36
-	wrapWidthGlossaryText = 36 // DESCRIPTION, RECOMMENDATION
-	wrapWidthTitle        = 24
+	wrapWidthGlossaryText = 30 // DESCRIPTION, RECOMMENDATION
+	wrapWidthTitle        = 20
+	// CODE and SOURCE are never wrapped: codes have no spaces.
 )
 
 const (

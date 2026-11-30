@@ -238,15 +238,15 @@ func TestTableWrapsLongSummary(t *testing.T) {
 	}
 	var got []string
 	for _, s := range segs[1:] { // skip header
-		if w := runewidth.StringWidth(s); w > 40 {
-			t.Fatalf("segment %q is %d columns, want <= 40", s, w)
+		if w := runewidth.StringWidth(s); w > 36 {
+			t.Fatalf("segment %q is %d columns, want <= 36", s, w)
 		}
 		got = append(got, strings.Fields(s)...)
 	}
 	if strings.Join(got, " ") != strings.Join(words, " ") {
 		t.Fatalf("words lost or reordered:\ngot  %v\nwant %v", got, words)
 	}
-	if len(segs) < 4 { // header + at least 3 lines for 120 chars at width 40
+	if len(segs) < 4 { // header + at least 3 lines for 120 chars at width 36
 		t.Fatalf("expected at least 3 summary lines:\n%s", out)
 	}
 }
@@ -429,5 +429,35 @@ func TestSupportedFormat(t *testing.T) {
 	}
 	if SupportedFormat("yaml") {
 		t.Fatal("yaml should not be supported")
+	}
+}
+
+func TestTableWrapsGlossaryColumns(t *testing.T) {
+	long := strings.Repeat("lorem ipsum dolor sit amet ", 4)
+	code := "A_VERY_LONG_ANOMALY_CODE_WITHOUT_SPACES_AT_ALL"
+	source := "rules/some/deeply/nested/path/to/a/rule-file.yaml"
+	d := model.NewDigest("terraform")
+	d.HasChanges = true
+	d.Anomalies = []model.Anomaly{anomaly(code, model.SeverityHigh, "a", "s")}
+	d.AnomalyGlossary = map[string]model.AnomalyDescriptor{
+		code: {Code: code, Title: long, Source: source, Description: long, Recommendation: long},
+	}
+	out := renderTable(t, d, Options{})
+	glossary := out[strings.Index(out, "Anomaly Glossary ("):]
+
+	limits := map[int]int{1: 20, 3: 30, 4: 30} // TITLE, DESCRIPTION, RECOMMENDATION
+	for col, limit := range limits {
+		segs := cellSegments(glossary, col)
+		if len(segs) < 3 {
+			t.Fatalf("column %d did not wrap:\n%s", col, glossary)
+		}
+		for _, s := range segs[1:] {
+			if w := runewidth.StringWidth(s); w > limit {
+				t.Fatalf("column %d segment %q is %d columns, want <= %d", col, s, w, limit)
+			}
+		}
+	}
+	if !strings.Contains(glossary, "│ "+code+" │") || !strings.Contains(glossary, "│ "+source+" │") {
+		t.Fatalf("CODE and SOURCE must not wrap:\n%s", glossary)
 	}
 }
