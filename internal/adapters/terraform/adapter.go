@@ -153,7 +153,7 @@ func (Adapter) Classify(s *pipeline.State) error {
 		Checks:       as.Checks,
 		PriorModules: as.PriorModules,
 	}
-	as.ManagedChanges, as.DriftChanges = Classify(
+	as.ManagedChanges, as.DriftChanges = classify(
 		as.Plan, input, s.Config, s.RiskOverrides, s.VerboseDiffs, s.Digest,
 	)
 	return nil
@@ -166,7 +166,7 @@ func (Adapter) BuildDetectContext(s *pipeline.State) *detector.DetectContext {
 	if as.Plan != nil {
 		planConfig = as.Plan.Config
 	}
-	return BuildDetectContext(
+	return buildDetectContext(
 		as.ManagedChanges,
 		as.DriftChanges,
 		buildDriftRedactionMap(as.DriftItems),

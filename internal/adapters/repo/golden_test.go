@@ -41,10 +41,7 @@ func TestGoldenFixturesAndSHA256Determinism(t *testing.T) {
 				if err != nil {
 					t.Fatalf("parse %s: %v", fixturePath, err)
 				}
-				digest, err := Analyze(diff, Options{})
-				if err != nil {
-					t.Fatalf("analyze %s: %v", fixturePath, err)
-				}
+				digest := runDigest(t, diff, testOpts{})
 				jBytes, err := render.JSON(digest)
 				if err != nil {
 					t.Fatalf("render json %s: %v", fixturePath, err)
@@ -104,10 +101,7 @@ func TestFixturesTriggerAllSevenDetectorsAndCollapsing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse drift fixture: %v", err)
 	}
-	dig1, err := Analyze(d1, Options{})
-	if err != nil {
-		t.Fatalf("analyze drift fixture: %v", err)
-	}
+	dig1 := runDigest(t, d1, testOpts{})
 	for _, a := range dig1.Anomalies {
 		seenCodes[a.Code] = true
 	}
@@ -116,10 +110,7 @@ func TestFixturesTriggerAllSevenDetectorsAndCollapsing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse secret fixture: %v", err)
 	}
-	dig2, err := Analyze(d2, Options{})
-	if err != nil {
-		t.Fatalf("analyze secret fixture: %v", err)
-	}
+	dig2 := runDigest(t, d2, testOpts{})
 	for _, a := range dig2.Anomalies {
 		seenCodes[a.Code] = true
 	}

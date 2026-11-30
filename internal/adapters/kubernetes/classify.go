@@ -1,13 +1,11 @@
 package kubernetes
 
 import (
-	"fmt"
 	"sort"
 	"strings"
 
 	"github.com/ardikabs/anydiff/internal/adapters/kubernetes/detectors"
 	"github.com/ardikabs/anydiff/internal/detector"
-	"github.com/ardikabs/anydiff/internal/pipeline"
 	"github.com/ardikabs/anydiff/pkg/config"
 	"github.com/ardikabs/anydiff/pkg/model"
 )
@@ -19,14 +17,6 @@ func DefaultDetectorRegistry() *detector.Registry {
 	return defaultDetectorRegistry
 }
 
-// Options controls standalone Kubernetes manifest analysis behavior.
-type Options struct {
-	Config           *config.Config
-	VerboseDiffs     bool
-	Filter           string
-	DetectorRegistry *detector.Registry
-}
-
 // ClassifiedItem captures a classified Kubernetes resource alongside its action and diff keys.
 type ClassifiedItem struct {
 	Item        RedactedItem
@@ -35,50 +25,8 @@ type ClassifiedItem struct {
 	ChangedKeys []string
 }
 
-// Analyze processes a Kubernetes Input (snapshot or base+current diff) into a semantic Digest,
-// redacting secrets first, classifying resources, running registered detectors, and finalizing
-// the sorted digest.
-func Analyze(in *Input, opts Options) (*model.Digest, error) {
-	if in == nil {
-		return nil, fmt.Errorf("kubernetes input is nil")
-	}
-	cfg := opts.Config
-	if cfg == nil {
-		cfg = config.Default()
-	}
-	reg := opts.DetectorRegistry
-	if reg == nil {
-		reg = defaultDetectorRegistry
-	}
-
-	mode := model.K8sModeSnapshot
-	if in.Base != nil {
-		mode = model.K8sModeDiff
-	}
-	digest := model.NewKubernetesDigest(mode)
-	digest.Metadata.ToolVersion = k8sToolVersion
-	digest.Metadata.FormatVersion = k8sFormatVersion
-
-	items, resolvedMode, err := RedactInput(in, digest)
-	if err != nil {
-		return nil, err
-	}
-
-	classified := Classify(items, resolvedMode, cfg, nil, opts.VerboseDiffs, digest)
-	detectCtx := BuildDetectContext(classified, resolvedMode, digest, cfg, nil, nil)
-
-	detected, err := reg.RunAll(detectCtx)
-	if err != nil {
-		return nil, err
-	}
-	digest.Anomalies = append(digest.Anomalies, detected...)
-
-	FinalizeDigest(digest, detectCtx.Explained, cfg, opts.Filter, reg, nil)
-	return digest, nil
-}
-
-// Classify populates Digest.Changes and Digest.Stats from redacted Kubernetes items.
-func Classify(
+// classify populates Digest.Changes and Digest.Stats from redacted Kubernetes items.
+func classify(
 	items []RedactedItem,
 	mode string,
 	cfg *config.Config,
@@ -194,8 +142,8 @@ func Classify(
 	return classified
 }
 
-// BuildDetectContext constructs the read-mostly DetectContext passed to registered Kubernetes detectors.
-func BuildDetectContext(
+// buildDetectContext constructs the read-mostly DetectContext passed to registered Kubernetes detectors.
+func buildDetectContext(
 	classified []ClassifiedItem,
 	mode string,
 	digest *model.Digest,
@@ -261,29 +209,6 @@ func BuildDetectContext(
 			Current: currentSnaps,
 		},
 	}
-}
-
-// FinalizeDigest applies anomaly policy, collapses repetitive entries, filters by prefix,
-// updates HasChanges, populates the triggered anomaly glossary, and sorts deterministically.
-func FinalizeDigest(
-	digest *model.Digest,
-	explained map[string]struct{},
-	cfg *config.Config,
-	filter string,
-	reg *detector.Registry,
-	hookGlossary map[string]model.AnomalyDescriptor,
-) {
-	if digest == nil {
-		return
-	}
-	if cfg == nil {
-		cfg = config.Default()
-	}
-
-	pipeline.ApplyAnomalyPolicy(digest, cfg)
-	FinalizeChanges(digest, explained, cfg, filter)
-	pipeline.PopulateTriggeredGlossary(digest, pipeline.BuildGlossaryCatalog(reg, hookGlossary))
-	digest.Sort()
 }
 
 // FinalizeChanges collapses repetitive non-anomalous resources, applies --filter,

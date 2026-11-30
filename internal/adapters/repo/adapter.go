@@ -183,14 +183,14 @@ func (Adapter) ApplyPreClassifyPatch(s *pipeline.State, data hook.PreClassifyDat
 func (Adapter) Classify(s *pipeline.State) error {
 	as := getAdapterState(s)
 	ensureRepoChanges(s.Digest)
-	Classify(as.Files, s.RiskOverrides, s.Digest)
+	classify(as.Files, s.RiskOverrides, s.Digest)
 	return nil
 }
 
 // BuildDetectContext prepares the Repo detector context for DetectStage.
 func (Adapter) BuildDetectContext(s *pipeline.State) *detector.DetectContext {
 	as := getAdapterState(s)
-	return BuildDetectContext(as.RedactedSecrets, s.Digest, s.Config, s.RiskOverrides, s.PreExcluded)
+	return buildDetectContext(as.RedactedSecrets, s.Digest, s.Config, s.RiskOverrides, s.PreExcluded)
 }
 
 // DefaultDetectors returns the 7 built-in Repository anomaly detectors.

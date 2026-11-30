@@ -1,13 +1,11 @@
 package terraform
 
 import (
-	"fmt"
 	"sort"
 
 	"github.com/ardikabs/anydiff/internal/adapters/terraform/detectors"
 	"github.com/ardikabs/anydiff/internal/detector"
 	"github.com/ardikabs/anydiff/internal/diff"
-	"github.com/ardikabs/anydiff/internal/pipeline"
 	"github.com/ardikabs/anydiff/internal/redact"
 	"github.com/ardikabs/anydiff/pkg/config"
 	"github.com/ardikabs/anydiff/pkg/model"
@@ -19,14 +17,6 @@ var defaultDetectorRegistry = detectors.DefaultRegistry()
 // DefaultDetectorRegistry returns the shared default registry containing all built-in Terraform detectors.
 func DefaultDetectorRegistry() *detector.Registry {
 	return defaultDetectorRegistry
-}
-
-// Options controls core plan analysis behavior.
-type Options struct {
-	Config           *config.Config
-	VerboseDiffs     bool
-	Filter           string
-	DetectorRegistry *detector.Registry
 }
 
 // RedactedResourceItem pairs a managed or drift ResourceChange with its redaction summary.
@@ -49,41 +39,6 @@ type RedactedPlan struct {
 	OutputItems  []RedactedOutputItem
 	Checks       []tfjson.CheckResultStatic
 	PriorModules map[string]struct{}
-}
-
-// Analyze processes a slim-decoded Terraform/OpenTofu plan into a semantic Digest,
-// redacting sensitive values first, classifying resources, running registered
-// anomaly detectors, and finalizing the sorted digest.
-func Analyze(plan *Plan, opts Options) (*model.Digest, error) {
-	if plan == nil {
-		return nil, fmt.Errorf("plan is nil")
-	}
-	cfg := opts.Config
-	if cfg == nil {
-		cfg = config.Default()
-	}
-	reg := opts.DetectorRegistry
-	if reg == nil {
-		reg = defaultDetectorRegistry
-	}
-
-	digest := model.NewTerraformDigest()
-	redacted := RedactPlan(plan, digest)
-	managedChanges, driftChanges := Classify(plan, redacted, cfg, nil, opts.VerboseDiffs, digest)
-
-	detectCtx := BuildDetectContext(
-		managedChanges, driftChanges, buildDriftRedactionMap(redacted.DriftItems), redacted.OutputItems, redacted.Checks,
-		plan.Config, digest, cfg, nil, nil,
-	)
-
-	detected, err := reg.RunAll(detectCtx)
-	if err != nil {
-		return nil, err
-	}
-	digest.Anomalies = append(digest.Anomalies, detected...)
-
-	FinalizeDigest(digest, detectCtx.Explained, cfg, opts.Filter, reg, nil)
-	return digest, nil
 }
 
 // RedactPlan redacts every resource change, drift entry, and output change before
@@ -160,9 +115,9 @@ func RedactPlan(plan *Plan, digest *model.Digest) RedactedPlan {
 	}
 }
 
-// Classify populates digest sections and statistics from redacted plan items without
+// classify populates digest sections and statistics from redacted plan items without
 // executing anomaly detectors, returning managed and drift ResourceChange slices.
-func Classify(
+func classify(
 	plan *Plan,
 	input RedactedPlan,
 	cfg *config.Config,
@@ -254,8 +209,8 @@ func Classify(
 	return managedChanges, driftChanges
 }
 
-// BuildDetectContext constructs the read-mostly context passed to registered detectors.
-func BuildDetectContext(
+// buildDetectContext constructs the read-mostly context passed to registered detectors.
+func buildDetectContext(
 	managed []*tfjson.ResourceChange,
 	drifts []*tfjson.ResourceChange,
 	driftRedactions map[string]redact.Result,
@@ -303,30 +258,6 @@ func buildDriftRedactionMap(items []RedactedResourceItem) map[string]redact.Resu
 		}
 	}
 	return out
-}
-
-// FinalizeDigest applies anomaly policy overrides, collapses repetitive low-risk resources,
-// optionally applies an address prefix filter, refreshes HasChanges, populates the
-// triggered anomaly glossary, and sorts digest slices deterministically.
-func FinalizeDigest(
-	digest *model.Digest,
-	explained map[string]struct{},
-	cfg *config.Config,
-	filter string,
-	reg *detector.Registry,
-	hookGlossary map[string]model.AnomalyDescriptor,
-) {
-	if digest == nil {
-		return
-	}
-	if cfg == nil {
-		cfg = config.Default()
-	}
-
-	pipeline.ApplyAnomalyPolicy(digest, cfg)
-	FinalizeChanges(digest, explained, cfg, filter)
-	pipeline.PopulateTriggeredGlossary(digest, pipeline.BuildGlossaryCatalog(reg, hookGlossary))
-	digest.Sort()
 }
 
 // FinalizeChanges performs Terraform-specific collapsing, address prefix filtering, and HasChanges calculation.

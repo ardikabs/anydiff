@@ -90,10 +90,7 @@ func TestParseBytesEmptyAndInvalidInputs(t *testing.T) {
 		t.Fatalf("unexpected empty diff result: %+v", empty)
 	}
 
-	digest, err := Analyze(empty, Options{})
-	if err != nil {
-		t.Fatalf("Analyze empty: %v", err)
-	}
+	digest := runDigest(t, empty, testOpts{})
 	if digest.HasChanges {
 		t.Fatal("expected HasChanges=false on empty diff")
 	}
@@ -212,10 +209,7 @@ index 111..222 100644
 	if err != nil {
 		t.Fatalf("ParseBytes: %v", err)
 	}
-	digest, err := Analyze(diff, Options{})
-	if err != nil {
-		t.Fatalf("Analyze: %v", err)
-	}
+	digest := runDigest(t, diff, testOpts{})
 	rc := model.RepoChangesFromDigest(digest)
 
 	got := make(map[string]model.RepoVersionChange)

@@ -186,10 +186,7 @@ spec:
 		t.Fatal(err)
 	}
 
-	digest, err := Analyze(NewDiffInput(baseMS, headMS), Options{VerboseDiffs: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	digest := runDigest(t, NewDiffInput(baseMS, headMS), testOpts{VerboseDiffs: true})
 	outBytes, err := render.JSON(digest)
 	if err != nil {
 		t.Fatal(err)

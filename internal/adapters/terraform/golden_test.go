@@ -41,10 +41,7 @@ func TestGoldenFixturesAndSHA256Determinism(t *testing.T) {
 				if err != nil {
 					t.Fatalf("parse %s: %v", fixturePath, err)
 				}
-				digest, err := Analyze(plan, Options{})
-				if err != nil {
-					t.Fatalf("analyze %s: %v", fixturePath, err)
-				}
+				digest := runDigest(t, plan, testOpts{})
 				jBytes, err := render.JSON(digest)
 				if err != nil {
 					t.Fatalf("render json %s: %v", fixturePath, err)
@@ -102,10 +99,7 @@ func TestOpenTofuPlanFixture(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse opentofu plan: %v", err)
 	}
-	digest, err := Analyze(plan, Options{})
-	if err != nil {
-		t.Fatalf("analyze opentofu plan: %v", err)
-	}
+	digest := runDigest(t, plan, testOpts{})
 	tc := model.TerraformChangesFromDigest(digest)
 	if digest.Stats[model.StatTotalEvaluated] != 3 ||
 		digest.Stats[model.StatCreate] != 1 ||

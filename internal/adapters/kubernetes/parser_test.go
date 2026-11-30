@@ -143,10 +143,7 @@ metadata:
 		t.Fatal(err)
 	}
 	baseIng := &ManifestSet{Resources: []*Resource{ms1.Resources[1]}, InputHash: "sha256:base"}
-	digest, err := Analyze(NewDiffInput(baseIng, cur), Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	digest := runDigest(t, NewDiffInput(baseIng, cur), testOpts{})
 	kc := model.KubernetesChangesFromDigest(digest)
 	if len(kc.Created) != 0 || len(kc.Deleted) != 0 || len(kc.Updated) != 1 {
 		t.Fatalf("expected API version bump matched as update, got created=%d updated=%d deleted=%d",

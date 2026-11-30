@@ -23,19 +23,16 @@ func TestGoldenFixturesAndSHA256Determinism(t *testing.T) {
 
 	cases := []struct {
 		name string
-		run  func() ([]byte, []byte, error)
+		run  func(t *testing.T) ([]byte, []byte, error)
 	}{
 		{
 			name: "snapshot_risks",
-			run: func() ([]byte, []byte, error) {
+			run: func(t *testing.T) ([]byte, []byte, error) {
 				ms, err := ParseFile("../../../testdata/k8s/snapshot_risks.yaml")
 				if err != nil {
 					return nil, nil, err
 				}
-				d, err := Analyze(NewSnapshotInput(ms), Options{})
-				if err != nil {
-					return nil, nil, err
-				}
+				d := runDigest(t, NewSnapshotInput(ms), testOpts{})
 				jb, err := render.JSON(d)
 				if err != nil {
 					return nil, nil, err
@@ -49,7 +46,7 @@ func TestGoldenFixturesAndSHA256Determinism(t *testing.T) {
 		},
 		{
 			name: "diff_pair",
-			run: func() ([]byte, []byte, error) {
+			run: func(t *testing.T) ([]byte, []byte, error) {
 				baseMS, err := ParseFile("../../../testdata/k8s/diff_base.yaml")
 				if err != nil {
 					return nil, nil, err
@@ -58,10 +55,7 @@ func TestGoldenFixturesAndSHA256Determinism(t *testing.T) {
 				if err != nil {
 					return nil, nil, err
 				}
-				d, err := Analyze(NewDiffInput(baseMS, headMS), Options{})
-				if err != nil {
-					return nil, nil, err
-				}
+				d := runDigest(t, NewDiffInput(baseMS, headMS), testOpts{})
 				jb, err := render.JSON(d)
 				if err != nil {
 					return nil, nil, err
@@ -77,11 +71,11 @@ func TestGoldenFixturesAndSHA256Determinism(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			j1, m1, err := tc.run()
+			j1, m1, err := tc.run(t)
 			if err != nil {
 				t.Fatalf("run 1: %v", err)
 			}
-			j2, m2, err := tc.run()
+			j2, m2, err := tc.run(t)
 			if err != nil {
 				t.Fatalf("run 2: %v", err)
 			}

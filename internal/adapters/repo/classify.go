@@ -1,14 +1,12 @@
 package repo
 
 import (
-	"fmt"
 	"path"
 	"sort"
 	"strings"
 
 	"github.com/ardikabs/anydiff/internal/adapters/repo/detectors"
 	"github.com/ardikabs/anydiff/internal/detector"
-	"github.com/ardikabs/anydiff/internal/pipeline"
 	"github.com/ardikabs/anydiff/pkg/config"
 	"github.com/ardikabs/anydiff/pkg/model"
 )
@@ -20,50 +18,9 @@ func DefaultDetectorRegistry() *detector.Registry {
 	return defaultDetectorRegistry
 }
 
-// Options controls standalone repo diff analysis behavior.
-type Options struct {
-	Config           *config.Config
-	Filter           string
-	DetectorRegistry *detector.Registry
-}
-
-// Analyze processes a parsed git diff into a semantic Digest, redacting secrets first,
-// classifying changed files, extracting version changes and lockfile summaries, running
-// registered anomaly detectors, and finalizing the sorted digest.
-func Analyze(diff *Diff, opts Options) (*model.Digest, error) {
-	if diff == nil {
-		return nil, fmt.Errorf("diff is nil")
-	}
-	cfg := opts.Config
-	if cfg == nil {
-		cfg = config.Default()
-	}
-	reg := opts.DetectorRegistry
-	if reg == nil {
-		reg = defaultDetectorRegistry
-	}
-
-	digest := model.NewRepoDigest()
-	digest.Metadata.ToolVersion = "git"
-	digest.Metadata.FormatVersion = "unified-diff"
-
-	redactedSecrets := RedactDiff(diff, digest)
-	Classify(diff.Files, nil, digest)
-
-	detectCtx := BuildDetectContext(redactedSecrets, digest, cfg, nil, nil)
-	detected, err := reg.RunAll(detectCtx)
-	if err != nil {
-		return nil, err
-	}
-	digest.Anomalies = append(digest.Anomalies, detected...)
-
-	FinalizeDigest(digest, detectCtx.Explained, cfg, opts.Filter, reg, nil)
-	return digest, nil
-}
-
-// Classify populates Digest.Changes and Digest.Stats from redacted diff files without
+// classify populates Digest.Changes and Digest.Stats from redacted diff files without
 // executing anomaly detectors.
-func Classify(files []*DiffFile, riskOverrides map[string]model.RiskTier, digest *model.Digest) {
+func classify(files []*DiffFile, riskOverrides map[string]model.RiskTier, digest *model.Digest) {
 	rc := ensureRepoChanges(digest)
 
 	changedPaths := make(map[string]bool, len(files))
@@ -130,8 +87,8 @@ func Classify(files []*DiffFile, riskOverrides map[string]model.RiskTier, digest
 	rc.EnsureSlices()
 }
 
-// BuildDetectContext constructs the detector context passed to registered Repo detectors.
-func BuildDetectContext(
+// buildDetectContext constructs the detector context passed to registered Repo detectors.
+func buildDetectContext(
 	secrets []RedactedSecret,
 	digest *model.Digest,
 	cfg *config.Config,
@@ -161,30 +118,6 @@ func BuildDetectContext(
 			RedactedSecrets: info,
 		},
 	}
-}
-
-// FinalizeDigest applies anomaly policy overrides, collapses repetitive low-risk files,
-// applies optional path prefix filtering, updates HasChanges, populates the triggered
-// glossary, and sorts digest slices deterministically.
-func FinalizeDigest(
-	digest *model.Digest,
-	explained map[string]struct{},
-	cfg *config.Config,
-	filter string,
-	reg *detector.Registry,
-	hookGlossary map[string]model.AnomalyDescriptor,
-) {
-	if digest == nil {
-		return
-	}
-	if cfg == nil {
-		cfg = config.Default()
-	}
-
-	pipeline.ApplyAnomalyPolicy(digest, cfg)
-	FinalizeChanges(digest, explained, cfg, filter)
-	pipeline.PopulateTriggeredGlossary(digest, pipeline.BuildGlossaryCatalog(reg, hookGlossary))
-	digest.Sort()
 }
 
 // FinalizeChanges performs Repo-specific collapsing, path prefix filtering, and HasChanges calculation.

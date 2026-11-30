@@ -127,14 +127,14 @@ func (Adapter) ApplyPreClassifyPatch(s *pipeline.State, data hook.PreClassifyDat
 func (Adapter) Classify(s *pipeline.State) error {
 	as := getAdapterState(s)
 	ensureKubernetesChanges(s.Digest, as.Mode)
-	as.Classified = Classify(as.Items, as.Mode, s.Config, s.RiskOverrides, s.VerboseDiffs, s.Digest)
+	as.Classified = classify(as.Items, as.Mode, s.Config, s.RiskOverrides, s.VerboseDiffs, s.Digest)
 	return nil
 }
 
 // BuildDetectContext prepares the Kubernetes detector context for DetectStage.
 func (Adapter) BuildDetectContext(s *pipeline.State) *detector.DetectContext {
 	as := getAdapterState(s)
-	return BuildDetectContext(as.Classified, as.Mode, s.Digest, s.Config, s.RiskOverrides, s.PreExcluded)
+	return buildDetectContext(as.Classified, as.Mode, s.Digest, s.Config, s.RiskOverrides, s.PreExcluded)
 }
 
 // DefaultDetectors returns the 8 built-in Kubernetes anomaly detectors.

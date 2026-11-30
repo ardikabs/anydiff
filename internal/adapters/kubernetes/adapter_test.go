@@ -155,30 +155,21 @@ data:
 	}
 
 	// Without filter: PVCs stay 6 uncollapsed, Secrets collapse to 1 (x6), ConfigMaps collapse to 1 (x6).
-	dAll, err := Analyze(NewSnapshotInput(ms), Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	dAll := runDigest(t, NewSnapshotInput(ms), testOpts{})
 	kcAll := model.KubernetesChangesFromDigest(dAll)
 	if len(kcAll.Inspected) != 8 {
 		t.Fatalf("expected 6 uncollapsed PVCs + 1 collapsed Secret + 1 collapsed ConfigMap = 8, got %d (%+v)", len(kcAll.Inspected), kcAll.Inspected)
 	}
 
 	// Filter "prod" must match prod PVCs + prod Secrets, and MUST NOT match prod-v2 ConfigMaps!
-	dProd, err := Analyze(NewSnapshotInput(ms), Options{Filter: "prod"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	dProd := runDigest(t, NewSnapshotInput(ms), testOpts{Filter: "prod"})
 	kcProd := model.KubernetesChangesFromDigest(dProd)
 	if len(kcProd.Inspected) != 7 {
 		t.Fatalf("expected 6 PVCs + 1 collapsed Secret in prod (excluding prod-v2), got %d (%+v)", len(kcProd.Inspected), kcProd.Inspected)
 	}
 
 	// Filter "PersistentVolumeClaim" matches only PVCs.
-	dPVC, err := Analyze(NewSnapshotInput(ms), Options{Filter: "PersistentVolumeClaim"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	dPVC := runDigest(t, NewSnapshotInput(ms), testOpts{Filter: "PersistentVolumeClaim"})
 	kcPVC := model.KubernetesChangesFromDigest(dPVC)
 	if len(kcPVC.Inspected) != 6 {
 		t.Fatalf("expected 6 PVCs when filtering by kind, got %d", len(kcPVC.Inspected))
@@ -374,10 +365,7 @@ func TestConfigOverridesAndDisabledAnomalies(t *testing.T) {
 	cfg.SeverityOverrides[model.AnomalyK8sMissingResourceLimits] = model.SeverityHigh
 	cfg.RiskTiers.Stateful = append(cfg.RiskTiers.Stateful, "Deployment")
 
-	digest, err := Analyze(NewSnapshotInput(ms), Options{Config: cfg})
-	if err != nil {
-		t.Fatalf("Analyze with custom config: %v", err)
-	}
+	digest := runDigest(t, NewSnapshotInput(ms), testOpts{Config: cfg})
 
 	foundLimitsHigh := false
 	for _, a := range digest.Anomalies {

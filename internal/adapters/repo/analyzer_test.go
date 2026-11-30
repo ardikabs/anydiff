@@ -286,10 +286,7 @@ func TestFilterBoundariesAndBudgetTrimming(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	filtered, err := Analyze(diff, Options{Filter: "Dockerfile"})
-	if err != nil {
-		t.Fatalf("analyze filtered: %v", err)
-	}
+	filtered := runDigest(t, diff, testOpts{Filter: "Dockerfile"})
 	if filtered.Stats[model.StatRepoFilesChanged] != 4 {
 		t.Fatalf("expected full stats preserved when filtering, got %+v", filtered.Stats)
 	}
@@ -405,10 +402,7 @@ anomalies:
 	if err != nil {
 		t.Fatalf("ParseFile: %v", err)
 	}
-	digest, err := Analyze(diff, Options{Config: cfg})
-	if err != nil {
-		t.Fatalf("Analyze: %v", err)
-	}
+	digest := runDigest(t, diff, testOpts{Config: cfg})
 	for _, a := range digest.Anomalies {
 		if a.Code == model.AnomalyRepoLockfileOnlyChange {
 			t.Fatal("expected REPO_LOCKFILE_ONLY_CHANGE disabled")
