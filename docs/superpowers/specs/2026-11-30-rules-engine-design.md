@@ -45,11 +45,11 @@ where a rule belongs.
 - A Go SDK API for defining rules in code. The SDK takes rules through config
   (`WithConfig*`).
 
-## Anti-goals
+## Anti-goals (legacy compat out of scope — alpha, per user)
 
 - Keeping two ways to raise a finding. After this change the only places a
   finding can come from are rules and built-in detectors.
-- Silently ignoring old config. `.anydiff.yaml` files that use `hooks.pre_analyze`,
+- (Dropped by user: no migration errors for old config; alpha, break freely.)
   `hooks.post_analyze`, or `emit_anomaly` must fail loudly, with a message that
   points to `rules:`.
 

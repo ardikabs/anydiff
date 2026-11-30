@@ -25,7 +25,7 @@
 2. **Adapter scoping.** An `adapter: k8s` rule must never run under `tf`, and a rule with an empty adapter runs everywhere. Test (Task 3).
 3. **Missing data paths.** An expr rule that reads a field that is absent for the current adapter or mode (for example `data.digest.changes.updated` in a k8s snapshot) evaluates to false. It must not error. Test (Task 3).
 4. **Policy applies to rule codes.** `anomalies.disabled` and `severity_overrides` affect rule-emitted codes. Test (Task 3).
-5. **Legacy config fails loudly.** `hooks.pre_analyze`, `hooks.post_analyze`, `emit_anomaly`, the `--hook post_analyze=...` CLI flag, and an exec hook stdout containing `"anomalies"` all produce errors that mention `rules:`. Test (Task 4).
+5. **Removed stages are unknown.** `hooks.pre_analyze` / `--hook post_analyze=...` fail via the existing unknown-stage validation (no migration messages; user ruled legacy compat out of scope). Test (Task 4).
 
 ---
 
@@ -193,17 +193,10 @@ Rule detector behaviour:
   - `hook.AllStages()` returns `[pre_classify, post_classify, pre_render, post_render]`.
   - `PostClassifyData` gains `ExcludedFromHeuristics []string \`json:"excluded_from_heuristics,omitempty"\``. `PostClassifyHookStage` copies a non-empty list into `s.PreExcluded`, using the same append semantics the pre_analyze stage used.
   - `DefaultPipeline()` has 9 stages: `redact, pre_classify_hook, classify, post_classify_hook, detect, finalize_digest, pre_render_hook, render, post_render_hook`. Update the 9-name list in `pipeline_test.go:20-35`. Update the doc comments that say "11-stage".
-- Legacy errors, exact substrings asserted in tests:
-  - config `hooks.pre_analyze` / `hooks.post_analyze` → `hooks.post_analyze was removed; declare anomaly rules under top-level 'rules:'` (with the matching stage name)
-  - config hook with `emit_anomaly` → `hooks.<stage>[<idx>] (<name>): emit_anomaly was removed; move this to top-level 'rules:'`
-  - `hook.ParseCLIHookFlag("post_analyze=...")` → an error containing `rules:`
-  - exec hook stdout JSON with a top-level `anomalies` key → `hooks can no longer emit anomalies; use a type: exec rule under 'rules:'`, handled by `on_error`
+- No legacy/migration handling (user ruling 2026-11-30: alpha, break freely). Removed stages simply become unknown stages via existing validation; removed fields are just gone.
 
 - [ ] **Step 1: Failing tests:**
-  - `TestLegacyAnalyzeStagesRejected` (config)
-  - `TestEmitAnomalyOnHookRejected` (config)
-  - `TestParseCLIHookFlagRejectsAnalyzeStages` (hook)
-  - `TestExecHookAnomaliesRejected` (hook): use `sh -c` to print `{"action":"continue","anomalies":[]}` with `on_error: fail`; RunStage errors with the substring
+  - `TestAnalyzeStagesUnknown` (config + `hook.ParseCLIHookFlag`): `pre_analyze`/`post_analyze` are rejected as unknown stages
   - `TestPostClassifyExcludedFromHeuristics` (pipeline): port the existing pre_analyze exclusion assertion at `pipeline_test.go:261-300` to a `post_classify` hook. The shifted address is not reported as a shift anomaly.
 - [ ] **Step 2:** Run `go test ./pkg/... ./internal/pipeline -count=1`. Expected: FAIL.
 - [ ] **Step 3:** Remove and change per the Interfaces above. Port every existing test that used `StagePreAnalyze`/`StagePostAnalyze` or hook-emitted anomalies (see `grep -rn "StagePreAnalyze\|StagePostAnalyze\|post_analyze\|pre_analyze\|emit_anomaly\|Anomalies:" --include='*_test.go' .`):
@@ -213,7 +206,7 @@ Rule detector behaviour:
   - expr `set_meta`/`abort` tests → keep them on the remaining stages
 - [ ] **Step 4:** Rewrite `rules/{terraform,kubernetes,repo}.yaml` into the flat `rules:` format, keeping every code, severity, address, risk_tier and text unchanged. Use the hook `name` as the rule `name`. Update the header usage comments.
 - [ ] **Step 5:** Run `go test ./... -count=1 && make lint`. Expected: PASS. Run `go run ./cmd/anydiff k8s -i testdata/k8s/diff_head.yaml --base testdata/k8s/diff_base.yaml -c rules/kubernetes.yaml -f markdown` and check that it exits 0 and that any triggered pack code shows `rule:` provenance in the glossary.
-- [ ] **Step 6:** Commit `feat!: hooks are transforms only; anomaly rules move to top-level rules:` with a `BREAKING CHANGE:` footer that lists the removed stages, removed `emit_anomaly`, and the `excluded_from_heuristics` move to `post_classify`.
+- [ ] **Step 6:** Commit `feat!: hooks are transforms only; anomaly rules move to top-level rules:` with a `BREAKING CHANGE:` footer summarizing removed stages, removed hook anomaly emission, and `excluded_from_heuristics` moving to `post_classify`.
 
 ---
 
