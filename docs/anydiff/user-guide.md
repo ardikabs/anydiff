@@ -231,7 +231,40 @@ git diff origin/main...HEAD | anydiff repo -c .anydiff.yaml --enable-hooks --fai
 
 ### Built-in Detectors and Policy
 
-* **`builtin_detectors: false`** turns off all 26 built-in detectors so only your rules run. To drop a few, list their codes under `anomalies.disabled` instead.
+Built-in detectors are optional. You can run your own rules alongside them, or turn them off and run only your rules.
+
+**Turn off all built-in detectors.** Set `builtin_detectors: false` in `.anydiff.yaml` and pass the file with `-c`. There is no CLI flag for this setting.
+
+```yaml
+# .anydiff.yaml
+builtin_detectors: false
+
+rules:
+  - name: guard-bulk-deletion
+    adapter: tf
+    when: '(data.digest.stats.delete ?? 0) >= 20'
+    code: TEAM_BULK_DELETE
+    severity: HIGH
+    summary: "Plan deletes 20 or more resources."
+```
+
+```bash
+terraform show -json tfplan | anydiff tf -c .anydiff.yaml
+```
+
+**Turn off only some built-in detectors.** Keep `builtin_detectors` at its default (`true`) and list the codes you don't want under `anomalies.disabled`:
+
+```yaml
+anomalies:
+  disabled:
+    - K8S_DEFAULT_NAMESPACE
+    - REPO_UNPINNED_DEPENDENCY
+```
+
+From Go, set `cfg.DisableBuiltinDetectors = true` (see the [Go SDK Guide](sdk.md#5-configuration)).
+
+How policy applies:
+
 * **`anomalies.disabled` and `anomalies.severity_overrides`** apply to rule codes exactly as they apply to built-in codes.
 * Addresses flagged by rules are protected from collapsing, and rule anomalies honour `--filter`, like built-in anomalies.
 

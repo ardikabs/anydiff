@@ -137,7 +137,7 @@ type Detector interface {
   * `internal/adapters/terraform/detectors` (11 detectors)
   * `internal/adapters/kubernetes/detectors` (8 detectors)
   * `internal/adapters/repo/detectors` (7 detectors)
-* Built-in detectors are optional. Teams carry their own rules on demand (config `rules:` such as `rules/*.yaml`, or Go detectors through the SDK) and can run them alongside the built-ins or on their own with `builtin_detectors: false`.
+* Built-in detectors are optional. Teams carry their own rules on demand (config `rules:` such as `rules/*.yaml`, or Go detectors through the SDK) and can run them alongside the built-ins or on their own. To turn the built-ins off, set `builtin_detectors: false` in `.anydiff.yaml` (or `cfg.DisableBuiltinDetectors = true` from Go); to turn off individual codes, list them under `anomalies.disabled`. See [Built-in Detectors and Policy](user-guide.md#built-in-detectors-and-policy).
 * `pkg/detector` is public: SDK users implement `Detector` and register it with `anydiff.WithDetector`. `rule.External` wraps each one so it sees a copy of the run state (no `AdapterData`), its anomalies are normalized, its descriptors default to `source: "rule:<Name()>"`, and panics become errors. SDK detectors run after the built-ins and config rules.
 * `internal/rule` wraps each `rules:` entry as a `Detector` named `rule:<name>`. `Descriptors()` returns the rule's glossary entry with `source: "rule:<name>"`; exec rules may add more through `DetectContext.Glossary`.
 

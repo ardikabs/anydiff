@@ -113,7 +113,27 @@ Supply configuration in one of three ways. Without any of them, `config.Default(
 
 YAML is decoded strictly: an unknown key is an error. `WithConfig` copies the config and runs `(*config.Config).Validate()`, so rules and hooks built in Go get the same normalization (adapter aliases, upper-cased codes, defaults for `type`, `on_error`, and `timeout`) and the same errors as YAML. It never mutates the slices or maps you pass in.
 
-`config.Config.DisableBuiltinDetectors` is the Go form of `builtin_detectors: false`. Its zero value keeps the built-in detectors on, so a hand-built `Config` behaves like `config.Default()`.
+### Turning Off Built-in Detectors
+
+Built-in detectors are optional. `config.Config.DisableBuiltinDetectors` is the Go form of `builtin_detectors: false`. Its zero value keeps the built-in detectors on, so a hand-built `Config` behaves like `config.Default()`.
+
+```go
+// Run only your own rules.
+cfg := config.Default()
+cfg.DisableBuiltinDetectors = true
+
+res, err := anydiff.Digest(ctx, anydiff.ModeTerraform,
+  anydiff.WithInputPath("plan.json"),
+  anydiff.WithConfig(cfg),
+  anydiff.WithDetector(bulkDelete{threshold: 20}),
+)
+```
+
+The same works from YAML with `WithConfigBytes([]byte("builtin_detectors: false\n"))` or a file passed to `WithConfigFile`. To turn off only some built-in codes, list them in `cfg.DisabledAnomalies` (YAML: `anomalies.disabled`), which takes upper-case codes as keys:
+
+```go
+cfg.DisabledAnomalies["K8S_DEFAULT_NAMESPACE"] = true
+```
 
 ---
 

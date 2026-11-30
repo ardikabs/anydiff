@@ -155,7 +155,7 @@ Parse ─▶ Secret Redaction ─▶ [pre_classify] ─▶ Classify ─▶ [post
                           ─▶ [pre_render]   ─▶ Render   ─▶ [post_render]
 ```
 
-- **Rules (`rules:`)** raise findings in your team's own terms: code, severity, title, summary, and recommendation. They run in the detect stage after the 26 built-in detectors (set `builtin_detectors: false` to run only your rules), see the uncollapsed digest plus the anomalies raised so far, and go through the same `anomalies.disabled` / `severity_overrides` policy.
+- **Rules (`rules:`)** raise findings in your team's own terms: code, severity, title, summary, and recommendation. They run in the detect stage after the 26 built-in detectors, which are optional: put `builtin_detectors: false` in the `.anydiff.yaml` you pass with `-c` to run only your rules, or list individual codes under `anomalies.disabled` (see [Built-in Detectors and Policy](docs/anydiff/user-guide.md#built-in-detectors-and-policy)). Rules see the uncollapsed digest plus the anomalies raised so far, and go through the same `anomalies.disabled` / `severity_overrides` policy.
   - **`type: expr`** rules are evaluated in-process via [`expr-lang/expr`](https://expr-lang.org) and are safe to run on untrusted PRs without `--enable-hooks`.
   - **`type: exec`** rules run any executable over a JSON `stdin` → `stdout` contract and need `--enable-hooks`.
   - Ready-to-use packs live in [`rules/`](rules/):
