@@ -304,3 +304,28 @@ func TestNormalizeAnomaliesErrorText(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
+
+func TestNormalizeGlossaryUsesCallerSource(t *testing.T) {
+	got, err := NormalizeGlossary(map[string]model.AnomalyDescriptor{
+		"x": {Title: "X"},
+		"y": {Title: "Y", Source: "custom"},
+	}, "rule:demo")
+	if err != nil {
+		t.Fatalf("NormalizeGlossary: %v", err)
+	}
+	if got["X"].Source != "rule:demo" {
+		t.Fatalf("expected empty Source to default to caller source, got %q", got["X"].Source)
+	}
+	if got["Y"].Source != "custom" {
+		t.Fatalf("expected explicit Source kept, got %q", got["Y"].Source)
+	}
+
+	_, err = NormalizeGlossary(map[string]model.AnomalyDescriptor{" ": {}}, "rule:demo")
+	if err == nil || strings.Contains(err.Error(), "hook") || !strings.Contains(err.Error(), "rule:demo") {
+		t.Fatalf("unexpected empty-code error: %v", err)
+	}
+	_, err = NormalizeGlossary(map[string]model.AnomalyDescriptor{"z": {DefaultSeverity: "urgent"}}, "rule:demo")
+	if err == nil || strings.Contains(err.Error(), "hook") || !strings.Contains(err.Error(), "rule:demo") {
+		t.Fatalf("unexpected severity error: %v", err)
+	}
+}

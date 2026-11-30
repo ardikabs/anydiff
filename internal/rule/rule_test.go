@@ -94,15 +94,22 @@ func TestExprRuleSeesPriorAnomalies(t *testing.T) {
 }
 
 func TestExprRuleMissingPathIsFalse(t *testing.T) {
-	d := buildOne(t, exprRule("missing", "(data.digest.changes.nope ?? 0) > 1"), false, nil)
-	ctx := newCtx()
-	ctx.Digest.Changes = model.NewTerraformChanges()
-	got, err := d.Detect(ctx)
-	if err != nil {
-		t.Fatalf("Detect: %v", err)
-	}
-	if len(got) != 0 {
-		t.Fatalf("expected no anomaly, got %+v", got)
+	for _, when := range []string{
+		"(data.digest.changes.nope ?? 0) > 1",
+		"any(data.digest.changes.nope ?? [], {true})",
+	} {
+		t.Run(when, func(t *testing.T) {
+			d := buildOne(t, exprRule("missing", when), false, nil)
+			ctx := newCtx()
+			ctx.Digest.Changes = model.NewTerraformChanges()
+			got, err := d.Detect(ctx)
+			if err != nil {
+				t.Fatalf("Detect: %v", err)
+			}
+			if len(got) != 0 {
+				t.Fatalf("expected no anomaly, got %+v", got)
+			}
+		})
 	}
 }
 

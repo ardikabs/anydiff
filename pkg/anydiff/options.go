@@ -249,7 +249,9 @@ func WithCLIHooks(specs ...hook.CLIHookSpec) Option {
 	}
 }
 
-// WithEnableConfigExecHooks opts into executing type: exec hooks declared in Config.Hooks.
+// WithEnableConfigExecHooks opts into executing type: exec hooks declared in Config.Hooks
+// and type: exec rules declared in Config.Rules. When disabled, exec rules are skipped
+// with a warning on the hook stderr writer.
 func WithEnableConfigExecHooks(enabled bool) Option {
 	return func(o *options) {
 		o.enableConfigExec = enabled

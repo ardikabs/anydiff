@@ -189,14 +189,6 @@ func (d *ruleDetector) detectExec(ctx *detector.DetectContext, req *hook.HookReq
 		return nil, fmt.Errorf("rule %q: %w", d.cfg.Name, err)
 	}
 
-	// NormalizeGlossary defaults an empty Source to "hook:<name>"; set it first so
-	// dynamic descriptors carry the same "rule:<name>" source as configured ones.
-	for code, desc := range resp.Glossary {
-		if strings.TrimSpace(desc.Source) == "" {
-			desc.Source = d.source()
-			resp.Glossary[code] = desc
-		}
-	}
 	glossary, err := hook.NormalizeGlossary(resp.Glossary, d.source())
 	if err != nil {
 		return nil, err

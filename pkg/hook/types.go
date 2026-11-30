@@ -320,10 +320,10 @@ func NormalizeAnomalies(anoms []model.Anomaly) ([]model.Anomaly, error) {
 	return out, nil
 }
 
-// NormalizeGlossary normalizes hook-provided anomaly glossary descriptors,
-// filling Code from the map key, defaulting Source to "hook:<hookName>",
-// and validating optional DefaultSeverity.
-func NormalizeGlossary(raw map[string]model.AnomalyDescriptor, hookName string) (map[string]model.AnomalyDescriptor, error) {
+// NormalizeGlossary normalizes rule-provided anomaly glossary descriptors,
+// filling Code from the map key, defaulting an empty Source to source
+// (for example "rule:<name>"), and validating optional DefaultSeverity.
+func NormalizeGlossary(raw map[string]model.AnomalyDescriptor, source string) (map[string]model.AnomalyDescriptor, error) {
 	if len(raw) == 0 {
 		return nil, nil
 	}
@@ -334,18 +334,18 @@ func NormalizeGlossary(raw map[string]model.AnomalyDescriptor, hookName string) 
 			code = strings.ToUpper(strings.TrimSpace(desc.Code))
 		}
 		if code == "" {
-			return nil, fmt.Errorf("hook %q glossary entry has empty code", hookName)
+			return nil, fmt.Errorf("%s: glossary entry has empty code", source)
 		}
 		desc.Code = code
 		if strings.TrimSpace(string(desc.DefaultSeverity)) != "" {
 			sev, ok := model.ParseSeverity(string(desc.DefaultSeverity))
 			if !ok {
-				return nil, fmt.Errorf("hook %q glossary %s: invalid default_severity %q", hookName, code, desc.DefaultSeverity)
+				return nil, fmt.Errorf("%s: glossary %s: invalid default_severity %q", source, code, desc.DefaultSeverity)
 			}
 			desc.DefaultSeverity = sev
 		}
-		if strings.TrimSpace(desc.Source) == "" && hookName != "" {
-			desc.Source = "hook:" + hookName
+		if strings.TrimSpace(desc.Source) == "" {
+			desc.Source = source
 		}
 		out[code] = desc
 	}
