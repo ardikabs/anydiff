@@ -342,22 +342,34 @@ Hooks transform data and integrate with other systems; they cannot raise, remove
 | `pre_render` | Edit the final digest, switch format, or change `max_output_bytes`. |
 | `post_render` | Rewrite or post the rendered output. |
 
-Any hook can `abort` the run or set shared `meta`. For the exact JSON schemas of every stage's `data` payload and `HookResponse.data` patch rules, see the [Hook & Data Schema Reference](hook-data-reference.md).
+Any hook can `abort` the run or set shared `meta`. What else a hook can do depends on its type:
+
+| Hook type | Can do | Runs |
+| :--- | :--- | :--- |
+| `type: expr` | Only `action` (`continue` / `abort`, with `message`) and `set_meta`, when its `when` matches. It never returns `data`, so it cannot drop addresses, override risk tiers, scrub values, set `excluded_from_heuristics`, or edit the digest, format, or output. | Always (sandboxed) |
+| `type: exec` | Everything an `expr` hook can, plus a stage-specific `data` patch (the edits in the stage table above). | Only with `--enable-hooks` (config) or via `--hook <stage>=<command>` |
+| Go `HookFunc` (SDK) | Same as `exec`, in process. | Always (registered in code) |
+
+There is no declarative "ignore these addresses" setting in `.anydiff.yaml`: dropping noise needs an `exec` or Go hook. For a single run, `--filter` narrows the output to one prefix; to silence a finding, use `anomalies.disabled`.
+
+For the exact JSON schemas of every stage's `data` payload and `HookResponse.data` patch rules, see the [Hook & Data Schema Reference](hook-data-reference.md).
 
 ### Do I Need a Hook?
 
 Usually not. Hooks are optional: if you only want findings in your team's own terms, `rules:` is all you need. Rules decide what gets reported; hooks control the data, the flow, and integrations.
 
-| You want to… | Use |
-| :--- | :--- |
-| Raise a finding with your own code, severity, and recommendation | A [rule](#5-writing-rules-rules) |
-| Silence or re-rank a finding | `anomalies.disabled` / `anomalies.severity_overrides` |
-| Drop noisy addresses, override risk tiers, or scrub extra values before classification | A `pre_classify` hook |
-| Keep addresses away from the built-in detectors | A `post_classify` hook (`excluded_from_heuristics`) |
-| Tag the run with context that later hooks or rules read | Any hook with `set_meta` |
-| Stop the run (for example, production changes without a ticket) | Any hook with `action: abort` |
-| Adjust the digest, format, or output budget just before rendering | A `pre_render` hook |
-| Send results elsewhere: wrap the output, audit logs, metrics, chat | A `post_render` hook |
+| You want to… | Use | Hook type |
+| :--- | :--- | :--- |
+| Raise a finding with your own code, severity, and recommendation | A [rule](#5-writing-rules-rules) | — (no hook) |
+| Silence or re-rank a finding | `anomalies.disabled` / `anomalies.severity_overrides` | — (no hook) |
+| Tag the run with context that later hooks or rules read | Any hook with `set_meta` | `expr`, `exec`, or Go |
+| Stop the run (for example, production changes without a ticket) | Any hook with `action: abort` | `expr`, `exec`, or Go |
+| Drop noisy addresses, override risk tiers, or scrub extra values before classification | A `pre_classify` hook | `exec` or Go |
+| Keep addresses away from the built-in detectors | A `post_classify` hook (`excluded_from_heuristics`) | `exec` or Go |
+| Adjust the digest, format, or output budget just before rendering | A `pre_render` hook | `exec` or Go |
+| Send results elsewhere: wrap the output, audit logs, metrics, chat | A `post_render` hook | `exec` or Go |
+
+Only the first four rows work from plain YAML without `--enable-hooks`. Anything that changes data or talks to other systems needs an `exec` hook (gated by `--enable-hooks`, so not for untrusted PRs) or an in-process Go hook.
 
 Hooks and rules compose through `meta`: a hook records context, and a rule turns it into a finding. Rules read `meta` but cannot write it.
 
