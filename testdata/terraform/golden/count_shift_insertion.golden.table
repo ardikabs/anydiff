@@ -2,7 +2,7 @@ anydiff Summary · terraform
 
  ● CHANGES DETECTED   1 anomaly · highest CRITICAL
 
-Tool 1.9.8 · Format 1.2 · Analyzer 0.1.0
+Tool terraform 1.9.8 · Format 1.2 · Analyzer 0.1.0
 
 ╭────────────────────────────────────────────────────╮
 │ create │ no_op_skipped │ replace │ total_evaluated │

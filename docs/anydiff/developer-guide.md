@@ -91,6 +91,7 @@ Every adapter emits the exact same outer JSON structure:
   "has_changes": true,
   "metadata": {
     "adapter": "terraform",
+    "tool": "terraform",
     "tool_version": "1.9.8",
     "format_version": "1.2",
     "analyzer_version": "0.1.0",
@@ -154,7 +155,8 @@ type Detector interface {
   "context": {
     "adapter": "kubernetes",
     "input_hash": "sha256:...",
-    "tool_version": "kubernetes",
+    "tool": "kubernetes",
+    "tool_version": "",
     "format_version": "yaml/v1",
     "analyzer_version": "0.1.0",
     "format": "json",

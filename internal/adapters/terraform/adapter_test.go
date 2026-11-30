@@ -103,7 +103,7 @@ func TestAdapterLifecycleAndPreClassifyPatches(t *testing.T) {
 	}
 	plan := buildTestPlanForAdapter()
 	meta := adapter.InputMeta(plan)
-	if meta.InputHash != "sha256:abc123" || meta.ToolVersion != "1.9.0" || meta.FormatVersion != "1.2" {
+	if meta.InputHash != "sha256:abc123" || meta.Tool != "terraform" || meta.ToolVersion != "1.9.0" || meta.FormatVersion != "1.2" {
 		t.Fatalf("unexpected InputMeta: %+v", meta)
 	}
 

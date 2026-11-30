@@ -20,7 +20,8 @@ type PreClassifyTouched struct {
 // InputMetadata describes adapter-level input identity and versions for HookContext.
 type InputMetadata struct {
 	InputHash     string
-	ToolVersion   string
+	Tool          string // tool that produced the input, e.g. "terraform", "opentofu", "kubernetes", "git"
+	ToolVersion   string // that tool's version, when the input records it
 	FormatVersion string
 }
 

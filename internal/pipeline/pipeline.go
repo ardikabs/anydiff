@@ -182,6 +182,7 @@ func BuildHookContext(adapter Adapter, rawInput any, opts Options, cfg *config.C
 		if provider, ok := adapter.(InputMetadataProvider); ok {
 			meta := provider.InputMeta(rawInput)
 			hCtx.InputHash = meta.InputHash
+			hCtx.Tool = meta.Tool
 			hCtx.ToolVersion = meta.ToolVersion
 			hCtx.FormatVersion = meta.FormatVersion
 		}

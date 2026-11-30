@@ -76,7 +76,7 @@ anydiff Summary · terraform
 
  ● CHANGES DETECTED   1 anomaly · highest HIGH
 
-Tool 1.9.8 · Format 1.2 · Analyzer 0.1.0
+Tool terraform 1.9.8 · Format 1.2 · Analyzer 0.1.0
 
 ╭───────────────────────────────────╮
 │ create │ delete │ total_evaluated │

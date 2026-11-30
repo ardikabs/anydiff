@@ -40,6 +40,7 @@ func anomaly(code string, sev model.Severity, addr, summary string) model.Anomal
 func fullDigest() *model.Digest {
 	d := model.NewDigest("terraform")
 	d.HasChanges = true
+	d.Metadata.Tool = "terraform"
 	d.Metadata.ToolVersion = "1.10.2"
 	d.Metadata.FormatVersion = "1.2"
 	d.Metadata.RedactedFieldsCount = 2
@@ -80,7 +81,7 @@ func TestTableSectionsInOrder(t *testing.T) {
 	}
 
 	for _, want := range []string{
-		"Tool 1.10.2 · Format 1.2 · Analyzer " + model.AnalyzerVersion + " · Redacted fields 2\n",
+		"Tool terraform 1.10.2 · Format 1.2 · Analyzer " + model.AnalyzerVersion + " · Redacted fields 2\n",
 		"Context: env=\"prod\"\n",
 		"Details: re-run with -f markdown or -f json for per-change details and evidence.\n",
 	} {

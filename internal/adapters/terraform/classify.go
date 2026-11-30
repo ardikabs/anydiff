@@ -48,7 +48,7 @@ func RedactPlan(plan *Plan, digest *model.Digest) RedactedPlan {
 		return RedactedPlan{PriorModules: make(map[string]struct{})}
 	}
 	if digest != nil {
-		digest.Metadata.ToolVersion = plan.TerraformVersion
+		digest.Metadata.Tool, digest.Metadata.ToolVersion = plan.Tool()
 		digest.Metadata.FormatVersion = plan.FormatVersion
 	}
 

@@ -137,10 +137,7 @@ func writeTableStatus(b *strings.Builder, d *model.Digest, color bool) {
 }
 
 func writeTableVersions(b *strings.Builder, d *model.Digest) {
-	toolVer := d.Metadata.ToolVersion
-	if toolVer == "" {
-		toolVer = "unknown"
-	}
+	toolVer := ToolLabel(d.Metadata)
 	fmtVer := d.Metadata.FormatVersion
 	if fmtVer == "" {
 		fmtVer = "unknown"

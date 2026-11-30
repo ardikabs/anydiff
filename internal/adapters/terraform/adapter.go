@@ -38,9 +38,11 @@ func (Adapter) InputMeta(rawInput any) pipeline.InputMetadata {
 	if !ok || plan == nil {
 		return pipeline.InputMetadata{}
 	}
+	tool, version := plan.Tool()
 	return pipeline.InputMetadata{
 		InputHash:     plan.PlanHash,
-		ToolVersion:   plan.TerraformVersion,
+		Tool:          tool,
+		ToolVersion:   version,
 		FormatVersion: plan.FormatVersion,
 	}
 }

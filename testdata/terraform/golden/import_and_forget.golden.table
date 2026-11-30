@@ -2,7 +2,7 @@ anydiff Summary · terraform
 
  ● CHANGES DETECTED   3 anomalies · highest CRITICAL
 
-Tool 1.10.2 · Format 1.2 · Analyzer 0.1.0
+Tool terraform 1.10.2 · Format 1.2 · Analyzer 0.1.0
 
 ╭──────────────────────────────────────────────────────╮
 │ delete │ forget │ import │ replace │ total_evaluated │

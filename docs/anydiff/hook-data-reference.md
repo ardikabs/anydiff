@@ -19,6 +19,7 @@ Every hook at every stage, and every rule in the `detect` stage, receives a `Hoo
   "context": {
     "adapter": "terraform",
     "input_hash": "sha256:...",
+    "tool": "terraform",
     "tool_version": "1.9.8",
     "format_version": "1.2",
     "analyzer_version": "0.1.0",
@@ -202,6 +203,8 @@ Empty `stdout` means no findings. Rule anomalies then go through `anomalies.disa
 
 ## 3. Shared `data.digest` Schema (`schema_version: "1"`)
 
+`tool` names what produced the input: `terraform` or `opentofu` (from the plan's `opentofu_version`) for `tf`, `kubernetes` for `k8s`, and `git` for `repo`. `tool_version` holds that tool's version when the input records it (Terraform/OpenTofu plans), and is empty for `k8s` and `repo`. The same two fields appear in the hook `context`.
+
 In `post_classify`, `detect` (rules), and `pre_render`, `data.digest` uses the same schema as `anydiff <tf|k8s|repo> --format json`, but its contents depend on the stage. In `post_classify` and `detect` it is not yet collapsed or filtered, so `has_changes` covers every classified change and `anomalies` holds only findings recorded before `detect` (rules read the detector findings from `data.anomalies`). In `pre_render` it is collapsed, filtered, and carries every anomaly.
 
 ```json
@@ -211,6 +214,7 @@ In `post_classify`, `detect` (rules), and `pre_render`, `data.digest` uses the s
   "has_changes": true,
   "metadata": {
     "adapter": "terraform | kubernetes | repo",
+    "tool": "terraform | opentofu | kubernetes | git",
     "tool_version": "1.9.8",
     "format_version": "1.2",
     "analyzer_version": "0.1.0",

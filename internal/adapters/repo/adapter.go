@@ -32,7 +32,7 @@ func (Adapter) InputMeta(rawInput any) pipeline.InputMetadata {
 	}
 	return pipeline.InputMetadata{
 		InputHash:     diff.InputHash,
-		ToolVersion:   "git",
+		Tool:          "git",
 		FormatVersion: "unified-diff",
 	}
 }
@@ -44,7 +44,7 @@ func (Adapter) Redact(s *pipeline.State) error {
 		return fmt.Errorf("diff is nil")
 	}
 	s.Digest = model.NewRepoDigest()
-	s.Digest.Metadata.ToolVersion = "git"
+	s.Digest.Metadata.Tool = "git"
 	s.Digest.Metadata.FormatVersion = "unified-diff"
 
 	redactedSecrets := RedactDiff(diff, s.Digest)

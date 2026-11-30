@@ -2,7 +2,7 @@ anydiff Summary · terraform
 
  ● CHANGES DETECTED   1 anomaly · highest MEDIUM
 
-Tool 1.9.8 · Format 1.2 · Analyzer 0.1.0 · Redacted fields 11
+Tool terraform 1.9.8 · Format 1.2 · Analyzer 0.1.0 · Redacted fields 11
 
 ╭──────────────────────────────────────────────────╮
 │ drift │ no_op_skipped │ total_evaluated │ update │

@@ -22,6 +22,7 @@ type Plan struct {
 	PlanHash         string                     `json:"-"`
 	FormatVersion    string                     `json:"format_version,omitempty"`
 	TerraformVersion string                     `json:"terraform_version,omitempty"`
+	OpenTofuVersion  string                     `json:"opentofu_version,omitempty"`
 	ResourceDrift    []*tfjson.ResourceChange   `json:"resource_drift,omitempty"`
 	ResourceChanges  []*tfjson.ResourceChange   `json:"resource_changes,omitempty"`
 	OutputChanges    map[string]*tfjson.Change  `json:"output_changes,omitempty"`
@@ -126,4 +127,16 @@ func validateFormatVersion(v string) error {
 	}
 
 	return nil
+}
+
+// Tool reports which tool produced the plan and its version. OpenTofu plans
+// carry opentofu_version alongside terraform_version.
+func (p *Plan) Tool() (name, version string) {
+	if p == nil {
+		return "", ""
+	}
+	if p.OpenTofuVersion != "" {
+		return "opentofu", p.OpenTofuVersion
+	}
+	return "terraform", p.TerraformVersion
 }

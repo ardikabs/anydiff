@@ -35,6 +35,9 @@ func (RedactStage) Run(_ context.Context, s *State) error {
 		if s.HookCtx.InputHash == "" {
 			s.HookCtx.InputHash = meta.InputHash
 		}
+		if s.HookCtx.Tool == "" {
+			s.HookCtx.Tool = meta.Tool
+		}
 		if s.HookCtx.ToolVersion == "" {
 			s.HookCtx.ToolVersion = meta.ToolVersion
 		}

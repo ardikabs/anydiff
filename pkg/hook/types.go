@@ -58,6 +58,7 @@ func ParseStage(s string) (Stage, bool) {
 type HookContext struct {
 	Adapter         string `json:"adapter"`
 	InputHash       string `json:"input_hash"`
+	Tool            string `json:"tool"`
 	ToolVersion     string `json:"tool_version"`
 	FormatVersion   string `json:"format_version"`
 	AnalyzerVersion string `json:"analyzer_version"`

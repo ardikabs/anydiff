@@ -37,10 +37,7 @@ func encodeMarkdownRaw(d *model.Digest, adapter Adapter) ([]byte, error) {
 		fmt.Fprintf(&b, "# anydiff Summary (%s)\n\n", adapterLabel)
 	}
 
-	toolVer := d.Metadata.ToolVersion
-	if toolVer == "" {
-		toolVer = "unknown"
-	}
+	toolVer := ToolLabel(d.Metadata)
 	fmtVer := d.Metadata.FormatVersion
 	if fmtVer == "" {
 		fmtVer = "unknown"
@@ -200,4 +197,14 @@ func CompactJSON(v any) string {
 		return fmt.Sprintf("%v", v)
 	}
 	return strings.TrimSuffix(buf.String(), "\n")
+}
+
+// ToolLabel names the tool that produced the input, followed by its version
+// when known (e.g. "terraform 1.10.2", "kubernetes", "git"), or "unknown".
+func ToolLabel(m model.Metadata) string {
+	label := strings.TrimSpace(strings.TrimSpace(m.Tool) + " " + strings.TrimSpace(m.ToolVersion))
+	if label == "" {
+		return "unknown"
+	}
+	return label
 }

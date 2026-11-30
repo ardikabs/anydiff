@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	k8sToolVersion   = "kubernetes"
+	k8sTool          = "kubernetes"
 	k8sFormatVersion = "yaml/v1"
 )
 
@@ -41,7 +41,7 @@ func (Adapter) InputMeta(rawInput any) pipeline.InputMetadata {
 	}
 	return pipeline.InputMetadata{
 		InputHash:     computeInputHash(in),
-		ToolVersion:   k8sToolVersion,
+		Tool:          k8sTool,
 		FormatVersion: k8sFormatVersion,
 	}
 }
@@ -57,7 +57,7 @@ func (Adapter) Redact(s *pipeline.State) error {
 		mode = model.K8sModeDiff
 	}
 	s.Digest = model.NewKubernetesDigest(mode)
-	s.Digest.Metadata.ToolVersion = k8sToolVersion
+	s.Digest.Metadata.Tool = k8sTool
 	s.Digest.Metadata.FormatVersion = k8sFormatVersion
 
 	items, resolvedMode, err := RedactInput(in, s.Digest)
