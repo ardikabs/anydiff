@@ -192,7 +192,7 @@ Rule detector behaviour:
 - Changed:
   - `hook.AllStages()` returns `[pre_classify, post_classify, pre_render, post_render]`.
   - `PostClassifyData` gains `ExcludedFromHeuristics []string \`json:"excluded_from_heuristics,omitempty"\``. `PostClassifyHookStage` copies a non-empty list into `s.PreExcluded`, using the same append semantics the pre_analyze stage used.
-  - `DefaultPipeline()` has 7 stages: `redact, pre_classify_hook, classify, post_classify_hook, detect, finalize_digest, pre_render_hook, render, post_render_hook`. That is 9 entries, and the 9-name list goes in `pipeline_test.go:20-35`. Update the doc comments that say "11-stage".
+  - `DefaultPipeline()` has 9 stages: `redact, pre_classify_hook, classify, post_classify_hook, detect, finalize_digest, pre_render_hook, render, post_render_hook`. Update the 9-name list in `pipeline_test.go:20-35`. Update the doc comments that say "11-stage".
 - Legacy errors, exact substrings asserted in tests:
   - config `hooks.pre_analyze` / `hooks.post_analyze` → `hooks.post_analyze was removed; declare anomaly rules under top-level 'rules:'` (with the matching stage name)
   - config hook with `emit_anomaly` → `hooks.<stage>[<idx>] (<name>): emit_anomaly was removed; move this to top-level 'rules:'`
