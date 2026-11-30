@@ -207,6 +207,8 @@ rules:
 
 Rules are how a team raises findings in its own terms: its own code, title, summary, and recommendation. They are declared under the top-level `rules:` key and run in the pipeline's `detect` stage, right after the built-in detectors, in declaration order.
 
+Rules are the only way to raise findings, and most teams need nothing else. To shape data, gate a run, or integrate with other systems, see [Do I Need a Hook?](#do-i-need-a-hook).
+
 ```text
 Parse ─▶ Secret Redaction ─▶ [pre_classify] ─▶ Classify ─▶ [post_classify]
                           ─▶ Detect (built-in detectors, then rules:) ─▶ Finalize (policy, collapse, --filter)
@@ -341,6 +343,43 @@ Hooks transform data and integrate with other systems; they cannot raise, remove
 | `post_render` | Rewrite or post the rendered output. |
 
 Any hook can `abort` the run or set shared `meta`. For the exact JSON schemas of every stage's `data` payload and `HookResponse.data` patch rules, see the [Hook & Data Schema Reference](hook-data-reference.md).
+
+### Do I Need a Hook?
+
+Usually not. Hooks are optional: if you only want findings in your team's own terms, `rules:` is all you need. Rules decide what gets reported; hooks control the data, the flow, and integrations.
+
+| You want to… | Use |
+| :--- | :--- |
+| Raise a finding with your own code, severity, and recommendation | A [rule](#5-writing-rules-rules) |
+| Silence or re-rank a finding | `anomalies.disabled` / `anomalies.severity_overrides` |
+| Drop noisy addresses, override risk tiers, or scrub extra values before classification | A `pre_classify` hook |
+| Keep addresses away from the built-in detectors | A `post_classify` hook (`excluded_from_heuristics`) |
+| Tag the run with context that later hooks or rules read | Any hook with `set_meta` |
+| Stop the run (for example, production changes without a ticket) | Any hook with `action: abort` |
+| Adjust the digest, format, or output budget just before rendering | A `pre_render` hook |
+| Send results elsewhere: wrap the output, audit logs, metrics, chat | A `post_render` hook |
+
+Hooks and rules compose through `meta`: a hook records context, and a rule turns it into a finding. Rules read `meta` but cannot write it.
+
+```yaml
+hooks:
+  post_classify:
+    - name: mark-prod
+      adapter: tf
+      type: expr
+      when: 'any(data.digest.changes?.destructions?.replacements ?? [], {.address startsWith "module.prod."})'
+      set_meta:
+        prod_touched: true
+
+rules:
+  - name: prod-replacement
+    adapter: tf
+    when: 'meta.prod_touched ?? false'
+    code: TEAM_PROD_REPLACEMENT
+    severity: HIGH
+    summary: "This plan replaces resources in the prod module."
+    recommendation: "Get sign-off from the prod owners before applying."
+```
 
 ### Security Model
 
