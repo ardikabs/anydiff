@@ -1,0 +1,40 @@
+anydiff Summary · terraform
+
+ ● CHANGES DETECTED   2 anomalies · highest CRITICAL
+
+Tool 1.9.8 · Format 1.2 · Analyzer 0.1.0
+
+╭─────────────────────────────────────────────────────────────╮
+│ delete │ no_op_skipped │ replace │ total_evaluated │ update │
+│ ─────────────────────────────────────────────────────────── │
+│      4 │             3 │       2 │              11 │      2 │
+╰─────────────────────────────────────────────────────────────╯
+
+Anomalies (2) · 1 CRITICAL · 1 HIGH
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ SEVERITY │ CODE              │ ADDRESS                            │ TIER     │ SUMMARY                             │
+│ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ CRITICAL │ COUNT_INDEX_SHIFT │ module.network.aws_subnet.private  │ NETWORK  │ Removing 2 tail count element(s) on │
+│          │                   │                                    │          │ module.network.aws_subnet.private   │
+│          │                   │                                    │          │ caused lower indices to shift by    │
+│          │                   │                                    │          │ offset 2.                           │
+│ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ HIGH     │ COUNT_INDEX_SHIFT │ module.compute.aws_instance.worker │ STANDARD │ Removing 1 tail count element(s) on │
+│          │                   │                                    │          │ module.compute.aws_instance.worker  │
+│          │                   │                                    │          │ caused lower indices to shift by    │
+│          │                   │                                    │          │ offset 1.                           │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Anomaly Glossary (1)
+╭─────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ CODE              │ TITLE             │ SOURCE  │ DESCRIPTION                   │ RECOMMENDATION                │
+│ ─────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ COUNT_INDEX_SHIFT │ Count Index Shift │ builtin │ Removing or inserting an      │ Hold apply. Refactor from     │
+│                   │                   │         │ element in a count-indexed    │ count (list) to for_each (map │
+│                   │                   │         │ resource or module shifted    │ keyed by stable identifier)   │
+│                   │                   │         │ subsequent numeric indices,   │ and add moved blocks.         │
+│                   │                   │         │ causing unexpected updates or │                               │
+│                   │                   │         │ replacements.                 │                               │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Details: re-run with -f markdown or -f json for per-change details and evidence.

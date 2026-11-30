@@ -1,0 +1,90 @@
+anydiff Summary · repo
+
+ ● CHANGES DETECTED   8 anomalies · highest HIGH
+
+Tool git · Format unified-diff · Analyzer 0.1.0
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────╮
+│ additions │ deletions │ files_changed │ files_modified │ lockfiles_changed │ version_changes │
+│ ──────────────────────────────────────────────────────────────────────────────────────────── │
+│         9 │         9 │             4 │              4 │                 1 │               8 │
+╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Anomalies (8) · 4 HIGH · 4 MEDIUM
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ SEVERITY │ CODE                         │ ADDRESS                  │ TIER     │ SUMMARY                              │
+│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ HIGH     │ REPO_SENSITIVE_FILE_MODIFIED │ .github/workflows/ci.yml │ SECURITY │ Security-sensitive ci file           │
+│          │                              │                          │          │ .github/workflows/ci.yml was         │
+│          │                              │                          │          │ modified (+2/-2).                    │
+│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ HIGH     │ REPO_SENSITIVE_FILE_MODIFIED │ Dockerfile               │ SECURITY │ Security-sensitive container file    │
+│          │                              │                          │          │ Dockerfile was modified (+2/-2).     │
+│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ HIGH     │ REPO_MAJOR_VERSION_BUMP      │ go.mod                   │ STANDARD │ Major version upgrade for            │
+│          │                              │                          │          │ github.com/gin-gonic/gin (go) in     │
+│          │                              │                          │          │ go.mod: v1.9.1 -> v2.0.0.            │
+│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ HIGH     │ REPO_VERSION_DOWNGRADE       │ go.mod                   │ STANDARD │ Version downgrade for                │
+│          │                              │                          │          │ github.com/stretchr/testify (go) in  │
+│          │                              │                          │          │ go.mod: v1.9.0 -> v1.8.4.            │
+│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ MEDIUM   │ REPO_UNPINNED_DEPENDENCY     │ .github/workflows/ci.yml │ SECURITY │ Unpinned github-actions reference    │
+│          │                              │                          │          │ for actions/checkout in              │
+│          │                              │                          │          │ .github/workflows/ci.yml (main).     │
+│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ MEDIUM   │ REPO_UNPINNED_DEPENDENCY     │ Dockerfile               │ SECURITY │ Unpinned docker reference for alpine │
+│          │                              │                          │          │ in Dockerfile (latest).              │
+│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ MEDIUM   │ REPO_VERSION_DRIFT           │ go                       │          │ Version drift for go across 3 files  │
+│          │                              │                          │          │ (.github/workflows/ci.yml=1.23,      │
+│          │                              │                          │          │ Dockerfile=1.24, go.mod=1.26).       │
+│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ MEDIUM   │ REPO_LOCKFILE_ONLY_CHANGE    │ package-lock.json        │ STANDARD │ Lockfile package-lock.json (npm)     │
+│          │                              │                          │          │ changed (+1/-1) without a            │
+│          │                              │                          │          │ corresponding manifest change.       │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Anomaly Glossary (6)
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ CODE                         │ TITLE               │ SOURCE  │ DESCRIPTION                    │ RECOMMENDATION                 │
+│ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ REPO_MAJOR_VERSION_BUMP      │ Major Version Bump  │ builtin │ A direct dependency, runtime,  │ Review upstream changelogs and │
+│                              │                     │         │ container base image, or Helm  │ breaking-change migration      │
+│                              │                     │         │ chart underwent a breaking     │ guides before merging.         │
+│                              │                     │         │ major semantic version         │                                │
+│                              │                     │         │ upgrade.                       │                                │
+│ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ REPO_SENSITIVE_FILE_MODIFIED │ Sensitive File      │ builtin │ A security-sensitive           │ Require security or codeowner  │
+│                              │ Modified            │         │ repository control file (CI    │ approval to verify CI/CD,      │
+│                              │                     │         │ workflow, CODEOWNERS,          │ build, and policy integrity.   │
+│                              │                     │         │ Dockerfile, Makefile, or       │                                │
+│                              │                     │         │ anydiff configuration) was     │                                │
+│                              │                     │         │ added, modified, renamed, or   │                                │
+│                              │                     │         │ deleted.                       │                                │
+│ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ REPO_VERSION_DOWNGRADE       │ Version Downgrade   │ builtin │ A dependency, runtime,         │ Verify the downgrade is an     │
+│                              │                     │         │ container base image, or Helm  │ intentional rollback and does  │
+│                              │                     │         │ chart version was downgraded   │ not reintroduce known bugs or  │
+│                              │                     │         │ to an older release.           │ CVEs.                          │
+│ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ REPO_LOCKFILE_ONLY_CHANGE    │ Lockfile-Only       │ builtin │ A dependency lockfile was      │ Verify why the lockfile        │
+│                              │ Modification        │         │ modified without a             │ changed independently of its   │
+│                              │                     │         │ corresponding manifest change  │ manifest and inspect resolved  │
+│                              │                     │         │ in the same diff.              │ dependency checksums or        │
+│                              │                     │         │                                │ sources.                       │
+│ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ REPO_UNPINNED_DEPENDENCY     │ Unpinned Dependency │ builtin │ A dependency, container base   │ Pin to an immutable release    │
+│                              │ Reference           │         │ image, or GitHub Action uses a │ tag, constrained version, or   │
+│                              │                     │         │ floating branch,               │ SHA digest for reproducible    │
+│                              │                     │         │ :latest/untagged image, or     │ builds.                        │
+│                              │                     │         │ wildcard version instead of a  │                                │
+│                              │                     │         │ pinned version or digest.      │                                │
+│ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ REPO_VERSION_DRIFT           │ Cross-File Version  │ builtin │ Conflicting target versions    │ Align component and runtime    │
+│                              │ Drift               │         │ were specified for the same    │ versions across manifests,     │
+│                              │                     │         │ runtime or component across    │ Dockerfiles, and CI workflows. │
+│                              │                     │         │ multiple files in the diff.    │                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Details: re-run with -f markdown or -f json for per-change details and evidence.

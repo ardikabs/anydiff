@@ -1,0 +1,32 @@
+anydiff Summary · terraform
+
+ ● CHANGES DETECTED   1 anomaly · highest MEDIUM
+
+Tool 1.9.8 · Format 1.2 · Analyzer 0.1.0 · Redacted fields 11
+
+╭──────────────────────────────────────────────────╮
+│ drift │ no_op_skipped │ total_evaluated │ update │
+│ ──────────────────────────────────────────────── │
+│     1 │             1 │               3 │      2 │
+╰──────────────────────────────────────────────────╯
+
+Anomalies (1) · 1 MEDIUM
+╭───────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ SEVERITY │ CODE              │ ADDRESS                        │ TIER     │ SUMMARY                        │
+│ ───────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ MEDIUM   │ OUT_OF_BAND_DRIFT │ module.app.aws_secretsmanager_ │ STANDARD │ Out-of-band drift detected on  │
+│          │                   │ secret_version.api             │          │ module.app.aws_secretsmanager_ │
+│          │                   │                                │          │ secret_version.api.            │
+╰───────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Anomaly Glossary (1)
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ CODE              │ TITLE             │ SOURCE  │ DESCRIPTION                    │ RECOMMENDATION              │
+│ ────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ OUT_OF_BAND_DRIFT │ Out-of-Band Drift │ builtin │ Live cloud infrastructure      │ Review external console/API │
+│                   │                   │         │ differs from the prior         │ changes before reconciling  │
+│                   │                   │         │ Terraform state due to changes │ state.                      │
+│                   │                   │         │ made outside Terraform.        │                             │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Details: re-run with -f markdown or -f json for per-change details and evidence.

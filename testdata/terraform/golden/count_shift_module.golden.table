@@ -1,0 +1,34 @@
+anydiff Summary · terraform
+
+ ● CHANGES DETECTED   1 anomaly · highest CRITICAL
+
+Tool 1.9.8 · Format 1.2 · Analyzer 0.1.0
+
+╭─────────────────────────────────────────────────────────────╮
+│ delete │ no_op_skipped │ replace │ total_evaluated │ update │
+│ ─────────────────────────────────────────────────────────── │
+│      2 │             2 │       1 │               6 │      1 │
+╰─────────────────────────────────────────────────────────────╯
+
+Anomalies (1) · 1 CRITICAL
+╭────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ SEVERITY │ CODE              │ ADDRESS        │ TIER    │ SUMMARY                              │
+│ ────────────────────────────────────────────────────────────────────────────────────────────── │
+│ CRITICAL │ COUNT_INDEX_SHIFT │ module.service │ NETWORK │ Module-level count index shift       │
+│          │                   │                │         │ detected on module.service (offset 1 │
+│          │                   │                │         │ across 2 resource group(s)).         │
+╰────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Anomaly Glossary (1)
+╭─────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ CODE              │ TITLE             │ SOURCE  │ DESCRIPTION                   │ RECOMMENDATION                │
+│ ─────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ COUNT_INDEX_SHIFT │ Count Index Shift │ builtin │ Removing or inserting an      │ Hold apply. Refactor from     │
+│                   │                   │         │ element in a count-indexed    │ count (list) to for_each (map │
+│                   │                   │         │ resource or module shifted    │ keyed by stable identifier)   │
+│                   │                   │         │ subsequent numeric indices,   │ and add moved blocks.         │
+│                   │                   │         │ causing unexpected updates or │                               │
+│                   │                   │         │ replacements.                 │                               │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Details: re-run with -f markdown or -f json for per-change details and evidence.

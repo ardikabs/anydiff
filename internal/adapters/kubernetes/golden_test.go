@@ -23,59 +23,67 @@ func TestGoldenFixturesAndSHA256Determinism(t *testing.T) {
 
 	cases := []struct {
 		name string
-		run  func(t *testing.T) ([]byte, []byte, error)
+		run  func(t *testing.T) ([]byte, []byte, []byte, error)
 	}{
 		{
 			name: "snapshot_risks",
-			run: func(t *testing.T) ([]byte, []byte, error) {
+			run: func(t *testing.T) ([]byte, []byte, []byte, error) {
 				ms, err := ParseFile("../../../testdata/k8s/snapshot_risks.yaml")
 				if err != nil {
-					return nil, nil, err
+					return nil, nil, nil, err
 				}
 				d := runDigest(t, NewSnapshotInput(ms), testOpts{})
 				jb, err := render.JSON(d)
 				if err != nil {
-					return nil, nil, err
+					return nil, nil, nil, err
 				}
 				mb, err := render.Markdown(d, Adapter{})
 				if err != nil {
-					return nil, nil, err
+					return nil, nil, nil, err
 				}
-				return jb, mb, nil
+				tb, err := render.Table(d, render.Options{})
+				if err != nil {
+					return nil, nil, nil, err
+				}
+				return jb, mb, tb, nil
 			},
 		},
 		{
 			name: "diff_pair",
-			run: func(t *testing.T) ([]byte, []byte, error) {
+			run: func(t *testing.T) ([]byte, []byte, []byte, error) {
 				baseMS, err := ParseFile("../../../testdata/k8s/diff_base.yaml")
 				if err != nil {
-					return nil, nil, err
+					return nil, nil, nil, err
 				}
 				headMS, err := ParseFile("../../../testdata/k8s/diff_head.yaml")
 				if err != nil {
-					return nil, nil, err
+					return nil, nil, nil, err
 				}
 				d := runDigest(t, NewDiffInput(baseMS, headMS), testOpts{})
 				jb, err := render.JSON(d)
 				if err != nil {
-					return nil, nil, err
+					return nil, nil, nil, err
 				}
 				mb, err := render.Markdown(d, Adapter{})
 				if err != nil {
-					return nil, nil, err
+					return nil, nil, nil, err
 				}
-				return jb, mb, nil
+				tb, err := render.Table(d, render.Options{})
+				if err != nil {
+					return nil, nil, nil, err
+				}
+				return jb, mb, tb, nil
 			},
 		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			j1, m1, err := tc.run(t)
+			j1, m1, t1, err := tc.run(t)
 			if err != nil {
 				t.Fatalf("run 1: %v", err)
 			}
-			j2, m2, err := tc.run(t)
+			j2, m2, t2, err := tc.run(t)
 			if err != nil {
 				t.Fatalf("run 2: %v", err)
 			}
@@ -85,9 +93,13 @@ func TestGoldenFixturesAndSHA256Determinism(t *testing.T) {
 			if sha256.Sum256(m1) != sha256.Sum256(m2) {
 				t.Fatalf("non-deterministic Markdown output for %s", tc.name)
 			}
+			if !bytes.Equal(t1, t2) {
+				t.Fatalf("non-deterministic table output for %s", tc.name)
+			}
 
 			jsonGoldenPath := filepath.Join(goldenDir, tc.name+".golden.json")
 			mdGoldenPath := filepath.Join(goldenDir, tc.name+".golden.md")
+			tableGoldenPath := filepath.Join(goldenDir, tc.name+".golden.table")
 
 			if *updateGolden {
 				if err := os.WriteFile(jsonGoldenPath, j1, 0o644); err != nil {
@@ -95,6 +107,9 @@ func TestGoldenFixturesAndSHA256Determinism(t *testing.T) {
 				}
 				if err := os.WriteFile(mdGoldenPath, m1, 0o644); err != nil {
 					t.Fatalf("write %s: %v", mdGoldenPath, err)
+				}
+				if err := os.WriteFile(tableGoldenPath, t1, 0o644); err != nil {
+					t.Fatalf("write %s: %v", tableGoldenPath, err)
 				}
 				return
 			}
@@ -113,6 +128,14 @@ func TestGoldenFixturesAndSHA256Determinism(t *testing.T) {
 			}
 			if !bytes.Equal(m1, wantMD) {
 				t.Fatalf("Markdown golden mismatch for %s\ngot:\n%s\nwant:\n%s", tc.name, string(m1), string(wantMD))
+			}
+
+			wantTable, err := os.ReadFile(tableGoldenPath)
+			if err != nil {
+				t.Fatalf("read %s: %v (run go test -update to generate)", tableGoldenPath, err)
+			}
+			if !bytes.Equal(t1, wantTable) {
+				t.Fatalf("table golden mismatch for %s\ngot:\n%s\nwant:\n%s", tc.name, string(t1), string(wantTable))
 			}
 		})
 	}
