@@ -196,7 +196,7 @@ rules:
 
 ## 3. Hook Configuration (`hooks.<stage>[]`)
 
-Hooks transform data and integrate with other systems. They cannot raise anomalies; use [`rules`](#29-top-level-rules) for that.
+Hooks transform data and integrate with other systems. They cannot raise, remove, or rewrite anomalies: a `digest` patch keeps the existing `anomalies` and `anomaly_glossary`. Use [`rules`](#29-top-level-rules) to raise anomalies and `anomalies.disabled` to suppress them.
 
 Valid `<stage>` keys (executed in this order):
 1. `pre_classify`

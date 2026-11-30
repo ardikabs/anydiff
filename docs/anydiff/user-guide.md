@@ -99,7 +99,7 @@ Instead of feeding megabytes of raw plans or diffs into an LLM context window:
 * **`stdout`:** Exclusively contains the rendered JSON or Markdown digest.
 * **`stderr`:** Exclusively contains warnings, hook and rule stderr, and errors.
 * **`0`:** Success (or `--help` / `--version`).
-* **`1`:** Flag, parse, config, runtime, or hook or rule error / `abort`.
+* **`1`:** Flag, parse, config, runtime, hook, or rule error / `abort`.
 * **`2`:** Analysis succeeded (`stdout` populated), and at least one anomaly met or exceeded `--fail-on`. Without `--fail-on`, `anydiff` never returns exit code `2`.
 
 ---
@@ -176,13 +176,15 @@ Parse ─▶ Secret Redaction ─▶ [pre_classify] ─▶ Classify ─▶ [post
 | `address`, `risk_tier`, `recommendation` | both | Optional anomaly fields (also defaults for `exec`). |
 | `title`, `description` | both | Glossary entry for `code` (`title` defaults to the code, `description` to `summary`). |
 
+A rule whose `code` equals a built-in code (for example `REPO_LOCKFILE_ONLY_CHANGE`) overrides that code's glossary entry: the built-in's title and description are replaced by the rule's `title`, `description`, and `recommendation`, and the entry's `source` becomes `rule:<name>`.
+
 See [Configuration & CLI Reference](references.md#29-top-level-rules) for validation details.
 
 ### What a Rule Sees
 
 Rules see the same envelope as hooks (`context`, `meta`, `stage: "detect"`) with this `data`:
 
-* **`data.digest`:** The classified digest **before** collapsing and `--filter`, so every resource or file is visible. Same shape as `--format json` output.
+* **`data.digest`:** The classified digest **before** collapsing and `--filter`, so every resource or file is visible. It uses the `--format json` schema, but `has_changes` covers every classified change (the final output recomputes it after `--filter`) and `data.digest.anomalies` holds only findings recorded before the `detect` stage. Read built-in and earlier-rule findings from `data.anomalies`.
 * **`data.anomalies`:** Anomalies raised so far by built-in detectors and earlier rules. Always a list (possibly empty), so you can correlate findings: `any(data.anomalies, {.code == "K8S_PRIVILEGED_CONTAINER"})`.
 
 Per-adapter `changes` and `stats` fields are listed in the [Hook & Data Schema Reference](hook-data-reference.md).
@@ -241,7 +243,7 @@ Whenever any anomaly fires (built-in or rule), `anydiff` includes **only the tri
 
 ## 6. Pipeline Hooks (`type: expr` & `type: exec`)
 
-Hooks transform data and integrate with other systems; they cannot raise anomalies (use [rules](#5-writing-rules-rules) for that). `anydiff` runs **4 post-redaction hook stages** identically across `tf`, `k8s`, and `repo`:
+Hooks transform data and integrate with other systems; they cannot raise, remove, or rewrite anomalies, because a `digest` patch keeps the existing `anomalies` (use [rules](#5-writing-rules-rules) to raise them and `anomalies.disabled` to suppress them). `anydiff` runs **4 post-redaction hook stages** identically across `tf`, `k8s`, and `repo`:
 
 | Stage | Typical Use |
 | :--- | :--- |

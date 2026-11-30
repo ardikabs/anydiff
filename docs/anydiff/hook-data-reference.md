@@ -65,7 +65,7 @@ Every hook at every stage, and every rule in the `detect` stage, receives a `Hoo
 | Can emit `meta` | Yes (static `set_meta:`) | Yes (dynamic `meta{}`) |
 | Can emit `response.data` | **No** (`expr` hooks never construct `response.data`) | **Yes** (stage-specific partial patch in `data{}`) |
 
-Hooks cannot raise anomalies. Findings come only from built-in detectors and `rules:` (Section 2.3).
+Hooks cannot raise, remove, or rewrite anomalies. A `digest` patch in `post_classify` or `pre_render` keeps the existing `anomalies` and `anomaly_glossary`; whatever the patch puts there is ignored. Findings come only from built-in detectors and `rules:` (Section 2.3), and suppression belongs to `anomalies.disabled`.
 
 ### How `HookResponse.data` Propagates
 
@@ -80,8 +80,8 @@ Hooks cannot raise anomalies. Findings come only from built-in detectors and `ru
 | Stage | Input `data` Fields | Mutable in `HookResponse.data` | Merge / Replace Semantics |
 | :--- | :--- | :--- | :--- |
 | **`pre_classify`** | `resources`, `drift`, `outputs`, `checks`, `prior_modules`, `drop_addresses`, `risk_tier_overrides`, `extra` | `drop_addresses`, `risk_tier_overrides`, `resources`, `drift`, `outputs`, `checks`, `prior_modules` (`extra` is not patched) | `drop_addresses` appends; `risk_tier_overrides` merges by address; `resources`/`drift`/`outputs`/`checks`/`prior_modules` replace the working list/map when present. |
-| **`post_classify`** | `digest`, `excluded_from_heuristics` | `digest`, `excluded_from_heuristics` | Non-null `digest` replaces `State.Digest`; `excluded_from_heuristics` appends and excludes those addresses from built-in heuristic detectors. |
-| **`pre_render`** | `digest`, `format`, `max_output_bytes` | `digest`, `format`, `max_output_bytes` | Non-null `digest` replaces `State.Digest` (triggers policy/glossary/sort refresh); `format` must be `"json"` or `"markdown"`; `max_output_bytes >= 0` overrides byte cap (`0` = unlimited). |
+| **`post_classify`** | `digest`, `excluded_from_heuristics` | `digest`, `excluded_from_heuristics` | Non-null `digest` replaces `State.Digest` except `anomalies` and `anomaly_glossary`, which are kept; `excluded_from_heuristics` appends and excludes those addresses from built-in heuristic detectors. |
+| **`pre_render`** | `digest`, `format`, `max_output_bytes` | `digest`, `format`, `max_output_bytes` | Non-null `digest` replaces `State.Digest` except `anomalies` and `anomaly_glossary`, which are kept (triggers policy/glossary/sort refresh); `format` must be `"json"` or `"markdown"`; `max_output_bytes >= 0` overrides byte cap (`0` = unlimited). |
 | **`post_render`** | `output`, `format`, `truncated`, `exit_code` | `output` only (`format`, `truncated`, `exit_code` are read-only) | Presence of `"output"` replaces the final bytes written to `stdout`. |
 
 ### 2.1 `pre_classify` Payload Details
@@ -173,7 +173,8 @@ Every rule under `rules:` receives a `HookRequest` with `stage: "detect"` and th
 }
 ```
 
-- `data.digest` is the classified digest **before** collapsing and `--filter`, so every resource and file is listed individually.
+- `data.digest` is the classified digest **before** collapsing and `--filter`, so every resource and file is listed individually. `data.digest.has_changes` reflects every classified change; the final output recomputes it after `--filter`.
+- `data.digest.anomalies` holds only findings recorded before the `detect` stage, not the ones raised by built-in detectors or rules. Read `data.anomalies` instead.
 - `data.anomalies` holds anomalies raised by the built-in detectors and by earlier rules in declaration order. It is always a list (`[]` when empty).
 - `type: expr` rules read this through `when:`. `type: exec` rules get the full request as JSON on `stdin`.
 
@@ -201,7 +202,7 @@ Empty `stdout` means no findings. Rule anomalies then go through `anomalies.disa
 
 ## 3. Shared `data.digest` Schema (`schema_version: "1"`)
 
-In `post_classify`, `detect` (rules), and `pre_render`, `data.digest` has the exact same JSON shape as `anydiff <tf|k8s|repo> --format json`.
+In `post_classify`, `detect` (rules), and `pre_render`, `data.digest` uses the same schema as `anydiff <tf|k8s|repo> --format json`, but its contents depend on the stage. In `post_classify` and `detect` it is not yet collapsed or filtered, so `has_changes` covers every classified change and `anomalies` holds only findings recorded before `detect` (rules read the detector findings from `data.anomalies`). In `pre_render` it is collapsed, filtered, and carries every anomaly.
 
 ```json
 {
@@ -590,10 +591,15 @@ git diff origin/main...HEAD | anydiff repo --hook 'pre_render=sh -c "cat > /tmp/
 To see the `detect` payload a rule receives, add an exec rule that writes `stdin` to a file and prints nothing, then run with `--enable-hooks`:
 
 ```yaml
+# dump.yaml
 rules:
   - name: dump-detect-payload
     type: exec
     command: ["sh", "-c", "cat > /tmp/detect.json"]
+```
+
+```bash
+anydiff repo -i change.diff -c dump.yaml --enable-hooks >/dev/null
 ```
 
 ### Writing Safe `type: expr` Rules and Hooks

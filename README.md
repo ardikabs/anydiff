@@ -162,7 +162,7 @@ Parse ─▶ Secret Redaction ─▶ [pre_classify] ─▶ Classify ─▶ [post
     - [`rules/terraform.yaml`](rules/terraform.yaml) — unpinned Git modules, forgotten stateful/security resources, `0.0.0.0/0` SG ingress, bulk deletion guard
     - [`rules/kubernetes.yaml`](rules/kubernetes.yaml) — single-replica prod workloads, Secret rotation alerts, CRD mutations, cluster-wide RBAC, large deletion blast radius
     - [`rules/repo.yaml`](rules/repo.yaml) — added binaries, `.anydiff.yaml` modifications, deleted SQL migrations, bundled major upgrades, large PRs
-- **Hooks (`hooks:`)** transform data and integrate with other systems at 4 stages (`pre_classify`, `post_classify`, `pre_render`, `post_render`). They can patch data, set shared `meta`, or `abort`, but cannot raise anomalies. Config-defined `exec` hooks require `--enable-hooks`; ad-hoc `--hook <stage>=<command>` flags run directly.
+- **Hooks (`hooks:`)** transform data and integrate with other systems at 4 stages (`pre_classify`, `post_classify`, `pre_render`, `post_render`). They can patch data, set shared `meta`, or `abort`, but cannot change anomalies: a digest patch keeps the existing `anomalies`. Config-defined `exec` hooks require `--enable-hooks`; ad-hoc `--hook <stage>=<command>` flags run directly.
 
 ```bash
 # Run with a curated custom rule pack
