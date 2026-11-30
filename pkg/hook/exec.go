@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/ardikabs/anydiff/pkg/config"
-	"github.com/ardikabs/anydiff/pkg/model"
 )
 
 const defaultExecTimeout = 5 * time.Second
@@ -99,23 +98,19 @@ func newExecHook(cfg config.HookConfig, stderr io.Writer) HookFunc {
 		}
 
 		var raw struct {
-			Action    string                             `json:"action"`
-			Message   string                             `json:"message,omitempty"`
-			Anomalies []model.Anomaly                    `json:"anomalies,omitempty"`
-			Glossary  map[string]model.AnomalyDescriptor `json:"glossary,omitempty"`
-			Data      json.RawMessage                    `json:"data,omitempty"`
-			Meta      map[string]any                     `json:"meta,omitempty"`
+			Action  string          `json:"action"`
+			Message string          `json:"message,omitempty"`
+			Data    json.RawMessage `json:"data,omitempty"`
+			Meta    map[string]any  `json:"meta,omitempty"`
 		}
 		if err := json.Unmarshal(trimmed, &raw); err != nil {
 			return nil, fmt.Errorf("decode hook %q stdout JSON: %w", cfg.Name, err)
 		}
 
 		resp := &HookResponse{
-			Action:    raw.Action,
-			Message:   raw.Message,
-			Anomalies: raw.Anomalies,
-			Glossary:  raw.Glossary,
-			Meta:      raw.Meta,
+			Action:  raw.Action,
+			Message: raw.Message,
+			Meta:    raw.Meta,
 		}
 		if len(bytes.TrimSpace(raw.Data)) > 0 && !bytes.Equal(bytes.TrimSpace(raw.Data), []byte("null")) {
 			resp.Data = raw.Data

@@ -24,22 +24,22 @@ func TestParseStageAndCLIHookFlag(t *testing.T) {
 		t.Fatal("pre_redact stage must never exist")
 	}
 
-	spec, err := ParseCLIHookFlag(`post_analyze=sh -c "cat >/dev/null && echo '{\"action\":\"continue\"}'"`)
+	spec, err := ParseCLIHookFlag(`post_classify=sh -c "cat >/dev/null && echo '{\"action\":\"continue\"}'"`)
 	if err != nil {
 		t.Fatalf("ParseCLIHookFlag: %v", err)
 	}
 	wantCmd := []string{"sh", "-c", `cat >/dev/null && echo '{"action":"continue"}'`}
-	if spec.Stage != StagePostAnalyze || !reflect.DeepEqual(spec.Command, wantCmd) {
+	if spec.Stage != StagePostClassify || !reflect.DeepEqual(spec.Command, wantCmd) {
 		t.Fatalf("unexpected CLIHookSpec: %+v", spec)
 	}
 
 	badFlags := []string{
 		"noequals",
 		"=cmd",
-		"post_analyze=",
+		"post_classify=",
 		"bogus_stage=echo hi",
-		`post_analyze=sh -c "unclosed`,
-		`post_analyze=echo trailing\`,
+		`post_classify=sh -c "unclosed`,
+		`post_classify=echo trailing\`,
 	}
 	for _, raw := range badFlags {
 		if _, err := ParseCLIHookFlag(raw); err == nil {
@@ -50,7 +50,7 @@ func TestParseStageAndCLIHookFlag(t *testing.T) {
 
 func TestExprHookCompilationAndEvaluation(t *testing.T) {
 	badCfg := map[string][]config.HookConfig{
-		string(StagePostAnalyze): {
+		string(StagePostClassify): {
 			{Name: "bad", Type: "expr", When: "data.digest === 1", OnError: "fail"},
 		},
 	}
@@ -59,19 +59,13 @@ func TestExprHookCompilationAndEvaluation(t *testing.T) {
 	}
 
 	goodCfg := map[string][]config.HookConfig{
-		string(StagePostAnalyze): {
+		string(StagePostClassify): {
 			{
 				Name:    "unpinned-git",
 				Type:    "expr",
 				When:    `any(data.digest.changes.creations.fresh_modules, {.source startsWith "git::" && !(.source contains "?ref=")})`,
 				Action:  "continue",
 				OnError: "fail",
-				EmitAnomaly: &config.HookAnomalyConfig{
-					Code:           "UNPINNED_MODULE_SOURCE",
-					Severity:       model.SeverityHigh,
-					Summary:        "Fresh module uses an unpinned git source.",
-					Recommendation: "Pin ?ref= to an immutable tag or SHA.",
-				},
 				SetMeta: map[string]any{"unpinned_detected": true},
 			},
 		},
@@ -81,7 +75,7 @@ func TestExprHookCompilationAndEvaluation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildRunner: %v", err)
 	}
-	if !r.HasStage(StagePostAnalyze) || r.HasStage(StagePreClassify) {
+	if !r.HasStage(StagePostClassify) || r.HasStage(StagePreClassify) {
 		t.Fatalf("unexpected HasStage flags")
 	}
 
@@ -92,12 +86,8 @@ func TestExprHookCompilationAndEvaluation(t *testing.T) {
 	}
 
 	meta := map[string]any{}
-	outcome, err := r.RunStage(context.Background(), StagePostAnalyze, HookContext{Format: "json"}, PostAnalyzeData{Digest: d}, meta, nil)
-	if err != nil {
+	if _, err := r.RunStage(context.Background(), StagePostClassify, HookContext{Format: "json"}, PostClassifyData{Digest: d}, meta, nil); err != nil {
 		t.Fatalf("RunStage: %v", err)
-	}
-	if len(outcome.Anomalies) != 1 || outcome.Anomalies[0].Code != "UNPINNED_MODULE_SOURCE" || outcome.Anomalies[0].Severity != model.SeverityHigh {
-		t.Fatalf("expected UNPINNED_MODULE_SOURCE anomaly, got %+v", outcome.Anomalies)
 	}
 	if meta["unpinned_detected"] != true {
 		t.Fatalf("expected meta[unpinned_detected]=true, got %+v", meta)
@@ -106,18 +96,17 @@ func TestExprHookCompilationAndEvaluation(t *testing.T) {
 	// Pinned git source must not match.
 	tc.Creations.FreshModules[0].Source = "git::https://example.com/mod.git?ref=v1.2.3"
 	meta2 := map[string]any{}
-	outcome2, err := r.RunStage(context.Background(), StagePostAnalyze, HookContext{Format: "json"}, PostAnalyzeData{Digest: d}, meta2, nil)
-	if err != nil {
+	if _, err := r.RunStage(context.Background(), StagePostClassify, HookContext{Format: "json"}, PostClassifyData{Digest: d}, meta2, nil); err != nil {
 		t.Fatalf("RunStage pinned: %v", err)
 	}
-	if len(outcome2.Anomalies) != 0 || len(meta2) != 0 {
-		t.Fatalf("expected no match for pinned module, got anoms=%+v meta=%+v", outcome2.Anomalies, meta2)
+	if len(meta2) != 0 {
+		t.Fatalf("expected no match for pinned module, got meta=%+v", meta2)
 	}
 }
 
 func TestExecHookEnableGateEmptyStdoutTimeoutAndOnError(t *testing.T) {
 	cfgHooks := map[string][]config.HookConfig{
-		string(StagePostAnalyze): {
+		string(StagePostClassify): {
 			{
 				Name:    "cfg-exec",
 				Type:    "exec",
@@ -134,7 +123,7 @@ func TestExecHookEnableGateEmptyStdoutTimeoutAndOnError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildRunner disabled: %v", err)
 	}
-	if rDisabled.HasStage(StagePostAnalyze) {
+	if rDisabled.HasStage(StagePostClassify) {
 		t.Fatal("expected config exec hook skipped when enableConfigExec=false")
 	}
 	if !strings.Contains(stderr.String(), "skipping config exec hook") {
@@ -147,10 +136,10 @@ func TestExecHookEnableGateEmptyStdoutTimeoutAndOnError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildRunner enabled: %v", err)
 	}
-	if !rEnabled.HasStage(StagePostAnalyze) {
+	if !rEnabled.HasStage(StagePostClassify) {
 		t.Fatal("expected config exec hook registered when enableConfigExec=true")
 	}
-	if _, err := rEnabled.RunStage(context.Background(), StagePostAnalyze, HookContext{}, map[string]any{}, map[string]any{}, nil); err != nil {
+	if _, err := rEnabled.RunStage(context.Background(), StagePostClassify, HookContext{}, map[string]any{}, map[string]any{}, nil); err != nil {
 		t.Fatalf("expected empty stdout exit 0 to continue, got %v", err)
 	}
 
@@ -258,7 +247,7 @@ func TestExecHookEnableGateEmptyStdoutTimeoutAndOnError(t *testing.T) {
 
 func TestBuildRunnerAdapterFiltering(t *testing.T) {
 	cfgHooks := map[string][]config.HookConfig{
-		string(StagePostAnalyze): {
+		string(StagePostClassify): {
 			{Name: "tf-only", Adapter: model.AdapterTerraform, Type: "expr", When: "true"},
 			{Name: "k8s-only", Adapter: model.AdapterKubernetes, Type: "expr", When: "true"},
 			{Name: "shared", Adapter: "", Type: "expr", When: "true"},
@@ -269,18 +258,18 @@ func TestBuildRunnerAdapterFiltering(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildRunnerForAdapter tf: %v", err)
 	}
-	if len(tfRunner.stages[StagePostAnalyze]) != 2 ||
-		tfRunner.stages[StagePostAnalyze][0].name != "tf-only" ||
-		tfRunner.stages[StagePostAnalyze][1].name != "shared" {
-		t.Fatalf("unexpected tf hooks: %+v", tfRunner.stages[StagePostAnalyze])
+	if len(tfRunner.stages[StagePostClassify]) != 2 ||
+		tfRunner.stages[StagePostClassify][0].name != "tf-only" ||
+		tfRunner.stages[StagePostClassify][1].name != "shared" {
+		t.Fatalf("unexpected tf hooks: %+v", tfRunner.stages[StagePostClassify])
 	}
 
 	repoRunner, err := BuildRunnerForAdapter(model.AdapterRepo, cfgHooks, nil, false, nil)
 	if err != nil {
 		t.Fatalf("BuildRunnerForAdapter repo: %v", err)
 	}
-	if len(repoRunner.stages[StagePostAnalyze]) != 1 || repoRunner.stages[StagePostAnalyze][0].name != "shared" {
-		t.Fatalf("unexpected repo hooks: %+v", repoRunner.stages[StagePostAnalyze])
+	if len(repoRunner.stages[StagePostClassify]) != 1 || repoRunner.stages[StagePostClassify][0].name != "shared" {
+		t.Fatalf("unexpected repo hooks: %+v", repoRunner.stages[StagePostClassify])
 	}
 }
 
@@ -290,4 +279,28 @@ func isAbortError(err error, target **AbortError) bool {
 		*target = ae
 	}
 	return ok
+}
+
+func TestAnalyzeStagesUnknown(t *testing.T) {
+	for _, stage := range []string{"pre_analyze", "post_analyze"} {
+		if _, ok := ParseStage(stage); ok {
+			t.Fatalf("ParseStage(%q) must reject removed stage", stage)
+		}
+		_, err := ParseCLIHookFlag(stage + "=echo hi")
+		if err == nil || !strings.Contains(err.Error(), "invalid hook stage") {
+			t.Fatalf("expected invalid hook stage error for %s, got %v", stage, err)
+		}
+	}
+	for _, s := range AllStages() {
+		if s == "pre_analyze" || s == "post_analyze" {
+			t.Fatalf("AllStages must not contain %s", s)
+		}
+	}
+}
+
+func TestNormalizeAnomaliesErrorText(t *testing.T) {
+	_, err := NormalizeAnomalies([]model.Anomaly{{Code: "", Severity: model.SeverityLow}})
+	if err == nil || err.Error() != "anomaly[0]: code is required" {
+		t.Fatalf("unexpected error: %v", err)
+	}
 }

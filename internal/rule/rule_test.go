@@ -2,6 +2,7 @@ package rule_test
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"strings"
 	"testing"
@@ -213,5 +214,29 @@ func TestNewRegistryDoesNotMutateBuiltins(t *testing.T) {
 	only := rule.NewRegistry(builtins, false, rules)
 	if got := len(only.Detectors()); got != 1 {
 		t.Fatalf("includeBuiltins=false: %d detectors, want 1", got)
+	}
+}
+
+func TestExecRuleStopsWhenContextCancelled(t *testing.T) {
+	rc := config.RuleConfig{
+		Name:    "slow",
+		Type:    "exec",
+		Command: []string{"sh", "-c", "cat >/dev/null; sleep 30"},
+		Timeout: 30 * time.Second,
+		OnError: "fail",
+		Code:    "X",
+	}
+	d := buildOne(t, rc, true, nil)
+	runCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	dctx := newCtx()
+	dctx.Ctx = runCtx
+
+	start := time.Now()
+	if _, err := d.Detect(dctx); err == nil {
+		t.Fatal("expected error from cancelled exec rule")
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("exec rule ignored cancellation, ran %s", elapsed)
 	}
 }

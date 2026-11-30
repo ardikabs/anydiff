@@ -115,7 +115,7 @@ func (p *Pipeline) Run(ctx context.Context, s *State) error {
 	return nil
 }
 
-// DefaultPipeline returns the standard 11-stage end-to-end execution pipeline
+// DefaultPipeline returns the standard 9-stage end-to-end execution pipeline
 // covering redaction, classification, detection, digest finalization, hooks, and rendering.
 func DefaultPipeline() *Pipeline {
 	return New(
@@ -123,17 +123,15 @@ func DefaultPipeline() *Pipeline {
 		PreClassifyHookStage{},
 		ClassifyStage{},
 		PostClassifyHookStage{},
-		PreAnalyzeHookStage{},
 		DetectStage{},
 		FinalizeDigestStage{},
-		PostAnalyzeHookStage{},
 		PreRenderHookStage{},
 		RenderStage{},
 		PostRenderHookStage{},
 	)
 }
 
-// Execute runs the full 11-stage pipeline (analysis, hooks, budget-aware rendering, and fail-on checks).
+// Execute runs the full 9-stage pipeline (analysis, hooks, budget-aware rendering, and fail-on checks).
 func Execute(ctx context.Context, rawInput any, opts Options) (*Result, error) {
 	state, err := newState(rawInput, opts)
 	if err != nil {
@@ -151,7 +149,7 @@ func Execute(ctx context.Context, rawInput any, opts Options) (*Result, error) {
 	}, nil
 }
 
-// BuildHookContext constructs the immutable HookContext shared across all 6 hook stages.
+// BuildHookContext constructs the immutable HookContext shared across all hook stages and rules.
 func BuildHookContext(adapter Adapter, rawInput any, opts Options, cfg *config.Config) hook.HookContext {
 	if cfg == nil {
 		cfg = config.Default()

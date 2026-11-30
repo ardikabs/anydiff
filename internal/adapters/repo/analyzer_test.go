@@ -9,12 +9,13 @@ import (
 
 	"github.com/ardikabs/anydiff/internal/pipeline"
 	"github.com/ardikabs/anydiff/internal/render"
+	"github.com/ardikabs/anydiff/internal/rule"
 	"github.com/ardikabs/anydiff/pkg/config"
 	"github.com/ardikabs/anydiff/pkg/hook"
 	"github.com/ardikabs/anydiff/pkg/model"
 )
 
-func TestSecretRedactionAcrossAllSixHookStagesAndPlaceholders(t *testing.T) {
+func TestSecretRedactionAcrossAllHookStagesAndPlaceholders(t *testing.T) {
 	rawDiff := `diff --git a/config/secrets.yaml b/config/secrets.yaml
 new file mode 100644
 index 000..111
@@ -59,7 +60,7 @@ index 222..000
 	}
 
 	runner := hook.NewRunner(nil)
-	stagesObserved := make([]hook.Stage, 0, 6)
+	stagesObserved := make([]hook.Stage, 0, len(hook.AllStages()))
 	for _, stage := range hook.AllStages() {
 		st := stage
 		runner.Register(st, "canary-check-"+string(st), "fail", func(_ context.Context, req *hook.HookRequest) (*hook.HookResponse, error) {
@@ -97,8 +98,8 @@ index 222..000
 		t.Fatalf("Execute: %v", err)
 	}
 
-	if len(stagesObserved) != 6 {
-		t.Fatalf("expected all 6 hook stages invoked, got %v", stagesObserved)
+	if len(stagesObserved) != len(hook.AllStages()) {
+		t.Fatalf("expected all %d hook stages invoked, got %v", len(hook.AllStages()), stagesObserved)
 	}
 	if res.ExitCode != 2 {
 		t.Fatalf("expected ExitCode=2 on CRITICAL secret finding, got %d", res.ExitCode)
@@ -139,7 +140,7 @@ index 222..000
 	}
 }
 
-func TestPipelineHookMutationsAcrossStages1To6(t *testing.T) {
+func TestPipelineHookMutationsAcrossStages(t *testing.T) {
 	diff, err := ParseFile("../../../testdata/repo/version_drift_and_major.diff")
 	if err != nil {
 		t.Fatalf("parse fixture: %v", err)
@@ -172,45 +173,39 @@ func TestPipelineHookMutationsAcrossStages1To6(t *testing.T) {
 		}
 		return &hook.HookResponse{
 			Action: "continue",
-			Anomalies: []model.Anomaly{
-				{
-					Code:     "REPO_CUSTOM_POLICY",
-					Severity: model.SeverityLow,
-					Address:  "go.mod",
-					Summary:  "Custom post_classify note",
-				},
-			},
-			Glossary: map[string]model.AnomalyDescriptor{
-				"REPO_CUSTOM_POLICY": {
-					Title:       "Custom Repo Policy",
-					Description: "Injected during post_classify.",
-				},
-			},
-		}, nil
-	})
-
-	runner.Register(hook.StagePreAnalyze, "pre-anl", "fail", func(_ context.Context, _ *hook.HookRequest) (*hook.HookResponse, error) {
-		return &hook.HookResponse{
-			Action: "continue",
 			Data: map[string]any{
 				"excluded_from_heuristics": []string{"Dockerfile"},
 			},
 		}, nil
 	})
 
-	runner.Register(hook.StagePostAnalyze, "post-anl", "fail", func(_ context.Context, _ *hook.HookRequest) (*hook.HookResponse, error) {
-		return &hook.HookResponse{
-			Action: "continue",
-			Anomalies: []model.Anomaly{
-				{
-					Code:     "REPO_POST_ANALYZE",
-					Severity: model.SeverityMedium,
-					Address:  "go.mod",
-					Summary:  "Post analyze check",
-				},
-			},
-		}, nil
-	})
+	dets, err := rule.Build(model.AdapterRepo, []config.RuleConfig{
+		{
+			Name:        "repo-custom-policy",
+			Type:        "expr",
+			When:        "true",
+			OnError:     "fail",
+			Code:        "REPO_CUSTOM_POLICY",
+			Severity:    model.SeverityLow,
+			Address:     "go.mod",
+			Summary:     "Custom rule note",
+			Title:       "Custom Repo Policy",
+			Description: "Raised by a config rule.",
+		},
+		{
+			Name:     "repo-second-check",
+			Type:     "expr",
+			When:     "true",
+			OnError:  "fail",
+			Code:     "REPO_SECOND_CHECK",
+			Severity: model.SeverityMedium,
+			Address:  "go.mod",
+			Summary:  "Second rule check",
+		},
+	}, false, nil)
+	if err != nil {
+		t.Fatalf("rule.Build: %v", err)
+	}
 
 	runner.Register(hook.StagePreRender, "pre-ren", "fail", func(_ context.Context, _ *hook.HookRequest) (*hook.HookResponse, error) {
 		return &hook.HookResponse{
@@ -235,9 +230,10 @@ func TestPipelineHookMutationsAcrossStages1To6(t *testing.T) {
 	})
 
 	res, err := pipeline.Execute(context.Background(), diff, pipeline.Options{
-		Adapter:    Adapter{},
-		Format:     "json",
-		HookRunner: runner,
+		Adapter:          Adapter{},
+		Format:           "json",
+		DetectorRegistry: rule.NewRegistry(Adapter{}.DefaultDetectors(), true, dets),
+		HookRunner:       runner,
 	})
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
@@ -262,11 +258,11 @@ func TestPipelineHookMutationsAcrossStages1To6(t *testing.T) {
 
 	for _, a := range res.Digest.Anomalies {
 		if a.Address == "Dockerfile" {
-			t.Fatalf("expected Dockerfile excluded via pre_analyze, got %+v", a)
+			t.Fatalf("expected Dockerfile excluded via post_classify, got %+v", a)
 		}
 	}
-	if desc, ok := res.Digest.AnomalyGlossary["REPO_CUSTOM_POLICY"]; !ok || desc.Source != "hook:post-cls" {
-		t.Fatalf("expected REPO_CUSTOM_POLICY glossary entry with hook source, got %+v", res.Digest.AnomalyGlossary)
+	if desc, ok := res.Digest.AnomalyGlossary["REPO_CUSTOM_POLICY"]; !ok || desc.Source != "rule:repo-custom-policy" {
+		t.Fatalf("expected REPO_CUSTOM_POLICY glossary entry with rule source, got %+v", res.Digest.AnomalyGlossary)
 	}
 	if !strings.HasPrefix(string(res.Output), "PREFIX::\n# anydiff Summary (repo)") {
 		t.Fatalf("expected pre_render format=markdown and post_render wrap, got:\n%s", string(res.Output))

@@ -140,7 +140,7 @@ func sharedFlags(inputUsage string) []cli.Flag {
 		},
 		&cli.BoolFlag{
 			Name:  "enable-hooks",
-			Usage: "Opt-in gate required to execute type: exec hooks declared in .anydiff.yaml",
+			Usage: "Opt-in gate required to execute type: exec hooks and rules declared in .anydiff.yaml",
 		},
 		&cli.StringSliceFlag{
 			Name:  "hook",

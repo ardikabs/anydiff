@@ -161,7 +161,11 @@ func (d *ruleDetector) detectExec(ctx *detector.DetectContext, req *hook.HookReq
 		Timeout: d.cfg.Timeout,
 		Env:     d.cfg.Env,
 	}
-	stdout, err := hook.RunExec(context.Background(), spec, req, d.stderr)
+	runCtx := ctx.Ctx
+	if runCtx == nil {
+		runCtx = context.Background()
+	}
+	stdout, err := hook.RunExec(runCtx, spec, req, d.stderr)
 	if err != nil {
 		return nil, err
 	}

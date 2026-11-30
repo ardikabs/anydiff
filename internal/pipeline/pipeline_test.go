@@ -10,8 +10,10 @@ import (
 	"testing"
 
 	"github.com/ardikabs/anydiff/internal/adapters/terraform"
+	"github.com/ardikabs/anydiff/internal/detector"
 	"github.com/ardikabs/anydiff/internal/pipeline"
 	"github.com/ardikabs/anydiff/internal/render"
+	"github.com/ardikabs/anydiff/internal/rule"
 	"github.com/ardikabs/anydiff/pkg/config"
 	"github.com/ardikabs/anydiff/pkg/hook"
 	"github.com/ardikabs/anydiff/pkg/model"
@@ -24,10 +26,8 @@ func TestDefaultPipelineStageOrder(t *testing.T) {
 		"pre_classify_hook",
 		"classify",
 		"post_classify_hook",
-		"pre_analyze_hook",
 		"detect",
 		"finalize_digest",
-		"post_analyze_hook",
 		"pre_render_hook",
 		"render",
 		"post_render_hook",
@@ -143,14 +143,14 @@ func TestPipelineValidationErrors(t *testing.T) {
 	}
 }
 
-func TestHooksZeroSensitiveLeakAcrossAllSixStages(t *testing.T) {
+func TestHooksZeroSensitiveLeakAcrossAllHookStages(t *testing.T) {
 	plan, err := terraform.ParseFile("../../testdata/terraform/sensitive_redaction.json")
 	if err != nil {
 		t.Fatalf("parse fixture: %v", err)
 	}
 
 	runner := hook.NewRunner(nil)
-	stagesObserved := make([]hook.Stage, 0, 6)
+	stagesObserved := make([]hook.Stage, 0, len(hook.AllStages()))
 
 	for _, stage := range hook.AllStages() {
 		st := stage
@@ -184,8 +184,8 @@ func TestHooksZeroSensitiveLeakAcrossAllSixStages(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute with hooks: %v", err)
 	}
-	if len(stagesObserved) != 6 {
-		t.Fatalf("expected all 6 stages observed, got %v", stagesObserved)
+	if len(stagesObserved) != len(hook.AllStages()) {
+		t.Fatalf("expected all %d stages observed, got %v", len(hook.AllStages()), stagesObserved)
 	}
 	if res.Digest.Metadata.RedactedFieldsCount != 11 {
 		t.Fatalf("expected 11 redacted fields, got %d", res.Digest.Metadata.RedactedFieldsCount)
@@ -195,7 +195,7 @@ func TestHooksZeroSensitiveLeakAcrossAllSixStages(t *testing.T) {
 	}
 }
 
-func TestHooksMutationsAcrossStages1To4(t *testing.T) {
+func TestHooksMutationsAcrossStages(t *testing.T) {
 	plan, err := terraform.ParseFile("../../testdata/terraform/count_shift_removal.json")
 	if err != nil {
 		t.Fatalf("parse: %v", err)
@@ -218,7 +218,7 @@ func TestHooksMutationsAcrossStages1To4(t *testing.T) {
 		}, nil
 	})
 
-	// Stage 2: verify worker[0] dropped, worker[1] got STATEFUL risk_tier, inject anomaly & meta.
+	// Stage 2: verify worker[0] dropped and worker[1] got STATEFUL risk_tier; add exclusions & meta.
 	runner.Register(hook.StagePostClassify, "post-cls", "fail", func(_ context.Context, req *hook.HookRequest) (*hook.HookResponse, error) {
 		if req.Meta["s1"] != "ok" {
 			t.Fatalf("expected s1 meta at post_classify, got %+v", req.Meta)
@@ -243,22 +243,7 @@ func TestHooksMutationsAcrossStages1To4(t *testing.T) {
 		if !foundWorker1 {
 			t.Fatal("expected worker[1] in post_classify updates")
 		}
-		return &hook.HookResponse{
-			Action: "continue",
-			Anomalies: []model.Anomaly{
-				{
-					Code:     "CUSTOM_POST_CLASSIFY",
-					Severity: model.SeverityLow,
-					Address:  "module.compute",
-					Summary:  "Injected at post_classify",
-				},
-			},
-			Meta: map[string]any{"s2": 2},
-		}, nil
-	})
-
-	// Stage 3: exclude module.network.aws_subnet.private from shift heuristics.
-	runner.Register(hook.StagePreAnalyze, "pre-anl", "fail", func(_ context.Context, req *hook.HookRequest) (*hook.HookResponse, error) {
+		// Exclude module.network.aws_subnet.private from shift heuristics.
 		return &hook.HookResponse{
 			Action: "continue",
 			Data: map[string]any{
@@ -269,44 +254,51 @@ func TestHooksMutationsAcrossStages1To4(t *testing.T) {
 					"module.network.aws_subnet.private[4]",
 				},
 			},
-			Meta: map[string]any{"s3": true},
+			Meta: map[string]any{"s2": 2},
 		}, nil
 	})
 
-	// Stage 4: verify private shift was suppressed, worker shift became CRITICAL due to STATEFUL override,
-	// and inject a post_analyze anomaly.
-	runner.Register(hook.StagePostAnalyze, "post-anl", "fail", func(_ context.Context, req *hook.HookRequest) (*hook.HookResponse, error) {
-		if req.Meta["s1"] != "ok" || req.Meta["s2"] != 2 || req.Meta["s3"] != true {
+	// Detect: a registry detector sees accumulated meta and injects an anomaly.
+	custom := &staticDetector{
+		name: "custom",
+		anomaly: model.Anomaly{
+			Code:     "CUSTOM_DETECTOR",
+			Severity: model.SeverityLow,
+			Address:  "module.compute",
+			Summary:  "Injected by a registry detector",
+		},
+		check: func(ctx *detector.DetectContext) {
+			if ctx.Meta["s1"] != "ok" || ctx.Meta["s2"] != 2 {
+				t.Fatalf("expected accumulated meta at detect, got %+v", ctx.Meta)
+			}
+		},
+	}
+	reg := rule.NewRegistry(terraform.Adapter{}.DefaultDetectors(), true, []detector.Detector{custom})
+
+	// pre_render: verify private shift was suppressed by the post_classify exclusion.
+	runner.Register(hook.StagePreRender, "pre-ren", "fail", func(_ context.Context, req *hook.HookRequest) (*hook.HookResponse, error) {
+		if req.Meta["s1"] != "ok" || req.Meta["s2"] != 2 {
 			t.Fatalf("expected accumulated meta across stages, got %+v", req.Meta)
 		}
-		var data hook.PostAnalyzeData
+		var data hook.PreRenderData
 		if ok, err := hook.DecodeData(req.Data, &data); err != nil || !ok || data.Digest == nil {
-			t.Fatalf("decode post_analyze: ok=%v err=%v", ok, err)
+			t.Fatalf("decode pre_render: ok=%v err=%v", ok, err)
 		}
 		for _, a := range data.Digest.Anomalies {
 			if a.Code == model.AnomalyCountIndexShift && a.Address == "module.network.aws_subnet.private" {
-				t.Fatalf("expected private subnet shift excluded via pre_analyze, got %+v", a)
+				t.Fatalf("expected private subnet shift excluded via post_classify, got %+v", a)
 			}
 		}
-		return &hook.HookResponse{
-			Action: "continue",
-			Anomalies: []model.Anomaly{
-				{
-					Code:     "CUSTOM_POST_ANALYZE",
-					Severity: model.SeverityMedium,
-					Address:  "module.app",
-					Summary:  "Injected at post_analyze",
-				},
-			},
-		}, nil
+		return &hook.HookResponse{Action: "continue"}, nil
 	})
 
 	cfg := config.Default()
 	res, err := pipeline.Execute(context.Background(), plan, pipeline.Options{
-		Adapter:    terraform.Adapter{},
-		Config:     cfg,
-		HookRunner: runner,
-		HookMeta:   meta,
+		Adapter:          terraform.Adapter{},
+		Config:           cfg,
+		DetectorRegistry: reg,
+		HookRunner:       runner,
+		HookMeta:         meta,
 	})
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
@@ -317,22 +309,20 @@ func TestHooksMutationsAcrossStages1To4(t *testing.T) {
 		t.Fatalf("expected total_evaluated=10 after dropping worker[0], got %d", digest.Stats[model.StatTotalEvaluated])
 	}
 
-	var hasWorkerCritical, hasPostCls, hasPostAnl bool
+	var hasWorkerCritical, hasCustom bool
 	for _, a := range digest.Anomalies {
 		switch a.Code {
 		case model.AnomalyCountIndexShift:
 			if a.Address == "module.compute.aws_instance.worker" && a.Severity == model.SeverityCritical {
 				hasWorkerCritical = true
 			}
-		case "CUSTOM_POST_CLASSIFY":
-			hasPostCls = true
-		case "CUSTOM_POST_ANALYZE":
-			hasPostAnl = true
+		case "CUSTOM_DETECTOR":
+			hasCustom = true
 		}
 	}
-	if !hasWorkerCritical || !hasPostCls || !hasPostAnl {
-		t.Fatalf("missing expected anomalies (workerCrit=%v postCls=%v postAnl=%v): %+v",
-			hasWorkerCritical, hasPostCls, hasPostAnl, digest.Anomalies)
+	if !hasWorkerCritical || !hasCustom {
+		t.Fatalf("missing expected anomalies (workerCrit=%v custom=%v): %+v",
+			hasWorkerCritical, hasCustom, digest.Anomalies)
 	}
 }
 
@@ -355,24 +345,26 @@ func TestHooksStages5And6PreRenderAndPostRender(t *testing.T) {
 		},
 	}
 
+	policy := &staticDetector{
+		name: "policy",
+		anomaly: model.Anomaly{
+			Code:     "POLICY_VIOLATION",
+			Severity: model.SeverityHigh,
+			Address:  "module.app.aws_instance.web",
+			Summary:  "Policy violation caught at detect",
+		},
+		desc: &model.AnomalyDescriptor{
+			Code:        "POLICY_VIOLATION",
+			Title:       "Policy Violation",
+			Description: "Enforced by a registry detector.",
+		},
+	}
+	reg := rule.NewRegistry(terraform.Adapter{}.DefaultDetectors(), true, []detector.Detector{policy})
+
 	runner := hook.NewRunner(nil)
 	runner.Register(hook.StagePreRender, "pre-ren", "fail", func(_ context.Context, req *hook.HookRequest) (*hook.HookResponse, error) {
 		return &hook.HookResponse{
 			Action: "continue",
-			Anomalies: []model.Anomaly{
-				{
-					Code:     "PRE_RENDER_POLICY",
-					Severity: model.SeverityHigh,
-					Address:  "module.app.aws_instance.web",
-					Summary:  "Policy violation caught before render",
-				},
-			},
-			Glossary: map[string]model.AnomalyDescriptor{
-				"PRE_RENDER_POLICY": {
-					Title:       "Pre-Render Policy",
-					Description: "Enforced right before rendering.",
-				},
-			},
 			Data: map[string]any{
 				"format": "markdown",
 			},
@@ -387,8 +379,8 @@ func TestHooksStages5And6PreRenderAndPostRender(t *testing.T) {
 		if data.Format != "markdown" || data.ExitCode != 2 {
 			t.Fatalf("expected markdown format and exit_code=2 at post_render, got %+v", data)
 		}
-		if !strings.Contains(data.Output, "PRE_RENDER_POLICY") || !strings.Contains(data.Output, "Pre-Render Policy") {
-			t.Fatalf("expected pre_render anomaly and glossary inside markdown output:\n%s", data.Output)
+		if !strings.Contains(data.Output, "POLICY_VIOLATION") || !strings.Contains(data.Output, "Policy Violation") {
+			t.Fatalf("expected detector anomaly and glossary inside markdown output:\n%s", data.Output)
 		}
 		if req.Meta["rendered_via"] != "pre_render" {
 			t.Fatalf("expected meta propagated into post_render, got %+v", req.Meta)
@@ -402,10 +394,11 @@ func TestHooksStages5And6PreRenderAndPostRender(t *testing.T) {
 	})
 
 	res, err := pipeline.Execute(context.Background(), plan, pipeline.Options{
-		Adapter:    terraform.Adapter{},
-		Format:     "json",
-		FailOn:     "HIGH",
-		HookRunner: runner,
+		Adapter:          terraform.Adapter{},
+		Format:           "json",
+		FailOn:           "HIGH",
+		DetectorRegistry: reg,
+		HookRunner:       runner,
 	})
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
@@ -418,7 +411,7 @@ func TestHooksStages5And6PreRenderAndPostRender(t *testing.T) {
 	}
 }
 
-func TestTriggeredGlossaryWithPreAndPostAnalyzeHooks(t *testing.T) {
+func TestTriggeredGlossaryWithRules(t *testing.T) {
 	cfg := config.Default()
 	cfg.CollapseCount = 5
 	var changes []*tfjson.ResourceChange
@@ -439,45 +432,51 @@ func TestTriggeredGlossaryWithPreAndPostAnalyzeHooks(t *testing.T) {
 	}
 	hookPlan := &terraform.Plan{FormatVersion: "1.2", ResourceChanges: changes}
 
-	cfgHooks := map[string][]config.HookConfig{
-		string(hook.StagePreAnalyze): {
-			{
-				Name:    "custom-pre",
-				Type:    "exec",
-				Command: []string{"sh", "-c", `cat >/dev/null && printf '{"action":"continue","anomalies":[{"code":"CUSTOM_PRE_RULE","severity":"HIGH","address":"module.app.aws_instance.web[0]","summary":"web[0] flagged"}],"glossary":{"CUSTOM_PRE_RULE":{"title":"Custom Pre-Analyze Rule","description":"Custom rule evaluated before collapsing."}}}'`},
-			},
+	rules := []config.RuleConfig{
+		{
+			Name:     "custom-pre",
+			Type:     "exec",
+			OnError:  "fail",
+			Code:     "CUSTOM_PRE_RULE",
+			Severity: model.SeverityHigh,
+			Command:  []string{"sh", "-c", `cat >/dev/null && printf '{"anomalies":[{"code":"CUSTOM_PRE_RULE","severity":"HIGH","address":"module.app.aws_instance.web[0]","summary":"web[0] flagged"}],"glossary":{"CUSTOM_PRE_RULE":{"title":"Custom Pre Rule","description":"Custom rule evaluated before collapsing."}}}'`},
 		},
-		string(hook.StagePostAnalyze): {
-			{
-				Name:    "custom-post",
-				Type:    "exec",
-				Command: []string{"sh", "-c", `cat >/dev/null && printf '{"action":"continue","anomalies":[{"code":"CUSTOM_POST_RULE","severity":"LOW","address":"module.app","summary":"post rule"}],"glossary":{"CUSTOM_POST_RULE":{"title":"Custom Post Rule","description":"Appended after collapse."}}}'`},
-			},
+		{
+			Name:        "custom-post",
+			Type:        "expr",
+			When:        "true",
+			OnError:     "fail",
+			Code:        "CUSTOM_POST_RULE",
+			Severity:    model.SeverityLow,
+			Address:     "module.app",
+			Summary:     "post rule",
+			Title:       "Custom Post Rule",
+			Description: "Raised alongside the exec rule.",
 		},
 	}
-	runner, err := hook.BuildRunnerForAdapter(model.AdapterTerraform, cfgHooks, nil, true, nil)
+	dets, err := rule.Build(model.AdapterTerraform, rules, true, nil)
 	if err != nil {
-		t.Fatalf("BuildRunnerForAdapter: %v", err)
+		t.Fatalf("rule.Build: %v", err)
 	}
 
 	res, err := pipeline.Execute(context.Background(), hookPlan, pipeline.Options{
-		Adapter:    terraform.Adapter{},
-		Config:     cfg,
-		HookRunner: runner,
+		Adapter:          terraform.Adapter{},
+		Config:           cfg,
+		DetectorRegistry: rule.NewRegistry(terraform.Adapter{}.DefaultDetectors(), true, dets),
 	})
 	if err != nil {
-		t.Fatalf("Execute with pre/post glossary hooks: %v", err)
+		t.Fatalf("Execute with rule glossary: %v", err)
 	}
 	d := res.Digest
 	tc := model.TerraformChangesFromDigest(d)
 
-	// web[0] must stay uncollapsed due to pre_analyze CUSTOM_PRE_RULE; web[1..5] collapse into 1 summary of count 5.
+	// web[0] must stay uncollapsed due to the CUSTOM_PRE_RULE anomaly; web[1..5] collapse into 1 summary of count 5.
 	if len(tc.Updates) != 2 {
 		t.Fatalf("expected 1 collapsed update (count=5) + 1 protected web[0], got %+v", tc.Updates)
 	}
-	if d.AnomalyGlossary["CUSTOM_PRE_RULE"].Source != "hook:custom-pre" ||
-		d.AnomalyGlossary["CUSTOM_POST_RULE"].Source != "hook:custom-post" {
-		t.Fatalf("unexpected hook glossary entries: %+v", d.AnomalyGlossary)
+	if d.AnomalyGlossary["CUSTOM_PRE_RULE"].Source != "rule:custom-pre" ||
+		d.AnomalyGlossary["CUSTOM_POST_RULE"].Source != "rule:custom-post" {
+		t.Fatalf("unexpected rule glossary entries: %+v", d.AnomalyGlossary)
 	}
 
 	mdBytes, err := render.Markdown(d, terraform.Adapter{})
@@ -486,8 +485,8 @@ func TestTriggeredGlossaryWithPreAndPostAnalyzeHooks(t *testing.T) {
 	}
 	mdStr := string(mdBytes)
 	if !strings.Contains(mdStr, "### Anomaly Glossary") ||
-		!strings.Contains(mdStr, "**CUSTOM_PRE_RULE** *(Custom Pre-Analyze Rule — `hook:custom-pre`)*: Custom rule evaluated before collapsing.") ||
-		!strings.Contains(mdStr, "**CUSTOM_POST_RULE** *(Custom Post Rule — `hook:custom-post`)*: Appended after collapse.") {
+		!strings.Contains(mdStr, "**CUSTOM_PRE_RULE** *(Custom Pre Rule — `rule:custom-pre`)*: Custom rule evaluated before collapsing.") ||
+		!strings.Contains(mdStr, "**CUSTOM_POST_RULE** *(Custom Post Rule — `rule:custom-post`)*: Raised alongside the exec rule.") {
 		t.Fatalf("expected Markdown Anomaly Glossary entries, got:\n%s", mdStr)
 	}
 }
@@ -597,12 +596,12 @@ func TestHookAbortAndOnErrorPoliciesInPipeline(t *testing.T) {
 	runner.Register(hook.StagePreClassify, "warn-err", "warn", func(_ context.Context, _ *hook.HookRequest) (*hook.HookResponse, error) {
 		return nil, errors.New("non-fatal warn error")
 	})
-	runner.Register(hook.StagePostAnalyze, "abort-hook", "fail", func(_ context.Context, _ *hook.HookRequest) (*hook.HookResponse, error) {
-		return &hook.HookResponse{Action: "abort", Message: "stopped at post_analyze"}, nil
+	runner.Register(hook.StagePreRender, "abort-hook", "fail", func(_ context.Context, _ *hook.HookRequest) (*hook.HookResponse, error) {
+		return &hook.HookResponse{Action: "abort", Message: "stopped at pre_render"}, nil
 	})
-	preRenderCalled := false
-	runner.Register(hook.StagePreRender, "never-runs", "fail", func(_ context.Context, _ *hook.HookRequest) (*hook.HookResponse, error) {
-		preRenderCalled = true
+	postRenderCalled := false
+	runner.Register(hook.StagePostRender, "never-runs", "fail", func(_ context.Context, _ *hook.HookRequest) (*hook.HookResponse, error) {
+		postRenderCalled = true
 		return &hook.HookResponse{Action: "continue"}, nil
 	})
 
@@ -611,11 +610,11 @@ func TestHookAbortAndOnErrorPoliciesInPipeline(t *testing.T) {
 		HookRunner: runner,
 	})
 	var abortErr *hook.AbortError
-	if !errors.As(err, &abortErr) || abortErr.Stage != hook.StagePostAnalyze {
-		t.Fatalf("expected AbortError at post_analyze, got %v", err)
+	if !errors.As(err, &abortErr) || abortErr.Stage != hook.StagePreRender {
+		t.Fatalf("expected AbortError at pre_render, got %v", err)
 	}
-	if preRenderCalled {
-		t.Fatal("pre_render should not execute after post_analyze abort")
+	if postRenderCalled {
+		t.Fatal("post_render should not execute after pre_render abort")
 	}
 	if !strings.Contains(stderr.String(), "non-fatal warn error") {
 		t.Fatalf("expected warn policy message on stderr, got %q", stderr.String())
@@ -697,4 +696,73 @@ func BenchmarkPipeline50MBPlan(b *testing.B) {
 			b.Fatal("expected non-empty output")
 		}
 	}
+}
+
+func TestPostClassifyExcludedFromHeuristics(t *testing.T) {
+	plan, err := terraform.ParseFile("../../testdata/terraform/count_shift_removal.json")
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+
+	runner := hook.NewRunner(nil)
+	runner.Register(hook.StagePostClassify, "exclude-private", "fail", func(_ context.Context, _ *hook.HookRequest) (*hook.HookResponse, error) {
+		return &hook.HookResponse{
+			Action: "continue",
+			Data: map[string]any{
+				"excluded_from_heuristics": []string{
+					"module.network.aws_subnet.private[1]",
+					"module.network.aws_subnet.private[2]",
+					"module.network.aws_subnet.private[3]",
+					"module.network.aws_subnet.private[4]",
+				},
+			},
+		}, nil
+	})
+
+	res, err := pipeline.Execute(context.Background(), plan, pipeline.Options{
+		Adapter:    terraform.Adapter{},
+		Config:     config.Default(),
+		HookRunner: runner,
+	})
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	var sawWorkerShift bool
+	for _, a := range res.Digest.Anomalies {
+		if a.Code != model.AnomalyCountIndexShift {
+			continue
+		}
+		if a.Address == "module.network.aws_subnet.private" {
+			t.Fatalf("expected private subnet shift excluded via post_classify, got %+v", a)
+		}
+		if a.Address == "module.compute.aws_instance.worker" {
+			sawWorkerShift = true
+		}
+	}
+	if !sawWorkerShift {
+		t.Fatalf("expected non-excluded worker shift to remain reported, got %+v", res.Digest.Anomalies)
+	}
+}
+
+type staticDetector struct {
+	name    string
+	anomaly model.Anomaly
+	desc    *model.AnomalyDescriptor
+	check   func(ctx *detector.DetectContext)
+}
+
+func (d *staticDetector) Name() string { return d.name }
+
+func (d *staticDetector) Descriptors() []model.AnomalyDescriptor {
+	if d.desc == nil {
+		return nil
+	}
+	return []model.AnomalyDescriptor{*d.desc}
+}
+
+func (d *staticDetector) Detect(ctx *detector.DetectContext) ([]model.Anomaly, error) {
+	if d.check != nil {
+		d.check(ctx)
+	}
+	return []model.Anomaly{d.anomaly}, nil
 }

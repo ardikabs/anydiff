@@ -9,6 +9,7 @@ import (
 
 	"github.com/ardikabs/anydiff/internal/pipeline"
 	"github.com/ardikabs/anydiff/internal/render"
+	"github.com/ardikabs/anydiff/internal/rule"
 	"github.com/ardikabs/anydiff/pkg/config"
 	"github.com/ardikabs/anydiff/pkg/hook"
 	"github.com/ardikabs/anydiff/pkg/model"
@@ -232,7 +233,7 @@ func TestBudgetTrimmingPreservesAnomaliesAndGlossary(t *testing.T) {
 	}
 }
 
-func TestHookMutationsAcrossAllSixStages(t *testing.T) {
+func TestHookMutationsAcrossAllStages(t *testing.T) {
 	ms, err := ParseFile("../../../testdata/k8s/snapshot_risks.yaml")
 	if err != nil {
 		t.Fatal(err)
@@ -263,59 +264,51 @@ func TestHookMutationsAcrossAllSixStages(t *testing.T) {
 		if strings.Contains(string(raw), "legacy-svc") {
 			t.Fatalf("expected legacy-svc dropped in post_classify")
 		}
-		return &hook.HookResponse{
-			Action: "continue",
-			Data:   map[string]any{"digest": post.Digest},
-			Anomalies: []model.Anomaly{
-				{
-					Code:     "K8S_CUSTOM_POLICY",
-					Severity: model.SeverityHigh,
-					Address:  "apps/v1/Deployment/prod/web",
-					Summary:  "Custom post_classify policy triggered.",
-				},
-			},
-			Glossary: map[string]model.AnomalyDescriptor{
-				"K8S_CUSTOM_POLICY": {
-					Title:       "Custom K8s Policy",
-					Description: "Injected by post_classify hook.",
-				},
-			},
-		}, nil
-	})
-
-	// Stage 3: pre_analyze excludes HPA from heuristics.
-	runner.Register(hook.StagePreAnalyze, "pre-anl", "fail", func(_ context.Context, _ *hook.HookRequest) (*hook.HookResponse, error) {
+		// Exclude the HPA from cross-resource heuristics.
 		return &hook.HookResponse{
 			Action: "continue",
 			Data: map[string]any{
+				"digest":                   post.Digest,
 				"excluded_from_heuristics": []string{"autoscaling/v2/HorizontalPodAutoscaler/prod/web-hpa"},
 			},
 		}, nil
 	})
 
-	// Stage 4: post_analyze verifies HPA conflict was excluded and custom anomaly survived.
-	runner.Register(hook.StagePostAnalyze, "post-anl", "fail", func(_ context.Context, req *hook.HookRequest) (*hook.HookResponse, error) {
-		var post hook.PostAnalyzeData
-		if ok, err := hook.DecodeData(req.Data, &post); err != nil || !ok || post.Digest == nil {
-			t.Fatalf("decode post_analyze: ok=%v err=%v", ok, err)
+	// Detect: a config rule raises a custom policy anomaly.
+	dets, err := rule.Build(model.AdapterKubernetes, []config.RuleConfig{{
+		Name:        "k8s-custom-policy",
+		Type:        "expr",
+		When:        "true",
+		OnError:     "fail",
+		Code:        "K8S_CUSTOM_POLICY",
+		Severity:    model.SeverityHigh,
+		Address:     "apps/v1/Deployment/prod/web",
+		Summary:     "Custom policy triggered.",
+		Title:       "Custom K8s Policy",
+		Description: "Raised by a config rule.",
+	}}, false, nil)
+	if err != nil {
+		t.Fatalf("rule.Build: %v", err)
+	}
+
+	// Stage 3: pre_render verifies the HPA conflict was excluded, then switches format to markdown.
+	runner.Register(hook.StagePreRender, "pre-ren", "fail", func(_ context.Context, req *hook.HookRequest) (*hook.HookResponse, error) {
+		var pre hook.PreRenderData
+		if ok, err := hook.DecodeData(req.Data, &pre); err != nil || !ok || pre.Digest == nil {
+			t.Fatalf("decode pre_render: ok=%v err=%v", ok, err)
 		}
-		for _, a := range post.Digest.Anomalies {
+		for _, a := range pre.Digest.Anomalies {
 			if a.Code == model.AnomalyK8sHPAReplicaConflict {
-				t.Fatalf("expected HPA conflict excluded by pre_analyze, got %+v", a)
+				t.Fatalf("expected HPA conflict excluded by post_classify, got %+v", a)
 			}
 		}
-		return &hook.HookResponse{Action: "continue"}, nil
-	})
-
-	// Stage 5: pre_render switches format to markdown.
-	runner.Register(hook.StagePreRender, "pre-ren", "fail", func(_ context.Context, _ *hook.HookRequest) (*hook.HookResponse, error) {
 		return &hook.HookResponse{
 			Action: "continue",
 			Data:   map[string]any{"format": "markdown"},
 		}, nil
 	})
 
-	// Stage 6: post_render wraps rendered markdown.
+	// Stage 4: post_render wraps rendered markdown.
 	runner.Register(hook.StagePostRender, "post-ren", "fail", func(_ context.Context, req *hook.HookRequest) (*hook.HookResponse, error) {
 		var post hook.PostRenderData
 		if ok, err := hook.DecodeData(req.Data, &post); err != nil || !ok {
@@ -328,19 +321,23 @@ func TestHookMutationsAcrossAllSixStages(t *testing.T) {
 	})
 
 	res, err := pipeline.Execute(context.Background(), NewSnapshotInput(ms), pipeline.Options{
-		Adapter:    Adapter{},
-		Format:     "json",
-		HookRunner: runner,
+		Adapter:          Adapter{},
+		Format:           "json",
+		DetectorRegistry: rule.NewRegistry(Adapter{}.DefaultDetectors(), true, dets),
+		HookRunner:       runner,
 	})
 	if err != nil {
-		t.Fatalf("pipeline Execute with 6 hooks: %v", err)
+		t.Fatalf("pipeline Execute with hooks: %v", err)
 	}
 	outStr := string(res.Output)
 	if !strings.HasPrefix(outStr, "K8S_WRAPPER\n# anydiff Summary (kubernetes)") {
 		t.Fatalf("expected wrapped markdown output, got:\n%s", outStr)
 	}
 	if !strings.Contains(outStr, "K8S_CUSTOM_POLICY") || !strings.Contains(outStr, "Custom K8s Policy") {
-		t.Fatalf("expected custom hook anomaly and glossary in output:\n%s", outStr)
+		t.Fatalf("expected custom rule anomaly and glossary in output:\n%s", outStr)
+	}
+	if desc := res.Digest.AnomalyGlossary["K8S_CUSTOM_POLICY"]; desc.Source != "rule:k8s-custom-policy" {
+		t.Fatalf("expected K8S_CUSTOM_POLICY glossary source rule:k8s-custom-policy, got %+v", desc)
 	}
 	kc := model.KubernetesChangesFromDigest(res.Digest)
 	foundWebStateful := false

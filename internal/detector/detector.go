@@ -1,6 +1,7 @@
 package detector
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/ardikabs/anydiff/pkg/config"
@@ -11,6 +12,10 @@ import (
 // DetectContext carries already-redacted adapter inputs and the classified Digest
 // passed to every registered Detector.
 type DetectContext struct {
+	// Ctx is the run's context; detectors that start external work (exec rules)
+	// stop when it is cancelled. Nil means context.Background().
+	Ctx context.Context
+
 	Adapter           string
 	Digest            *model.Digest
 	Config            *config.Config

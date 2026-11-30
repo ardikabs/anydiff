@@ -60,18 +60,17 @@ func (r RuleConfig) MatchesAdapter(adapter string) bool {
 
 // HookConfig defines a single pipeline hook declared in .anydiff.yaml.
 type HookConfig struct {
-	Name        string
-	Adapter     string
-	Type        string
-	Command     []string
-	Timeout     time.Duration
-	OnError     string
-	Env         map[string]string
-	When        string
-	Action      string
-	Message     string
-	EmitAnomaly *HookAnomalyConfig
-	SetMeta     map[string]any
+	Name    string
+	Adapter string
+	Type    string
+	Command []string
+	Timeout time.Duration
+	OnError string
+	Env     map[string]string
+	When    string
+	Action  string
+	Message string
+	SetMeta map[string]any
 }
 
 // MatchesAdapter reports whether this hook applies to the specified adapter.
@@ -89,18 +88,6 @@ func matchesAdapter(configured, adapter string) bool {
 		return false
 	}
 	return configured == norm
-}
-
-// HookAnomalyConfig defines the anomaly emitted when an expr hook matches.
-type HookAnomalyConfig struct {
-	Code           string
-	Severity       model.Severity
-	Address        string
-	RiskTier       model.RiskTier
-	Title          string
-	Description    string
-	Summary        string
-	Recommendation string
 }
 
 // StandaloneAllowlist specifies resource types and address prefixes permitted in root.
@@ -307,29 +294,17 @@ type rawRuleEntry struct {
 }
 
 type rawHookEntry struct {
-	Name        string                `yaml:"name"`
-	Adapter     string                `yaml:"adapter"`
-	Type        string                `yaml:"type"`
-	Command     []string              `yaml:"command"`
-	Timeout     string                `yaml:"timeout"`
-	OnError     string                `yaml:"on_error"`
-	Env         map[string]string     `yaml:"env"`
-	When        string                `yaml:"when"`
-	Action      string                `yaml:"action"`
-	Message     string                `yaml:"message"`
-	EmitAnomaly *rawHookAnomalyConfig `yaml:"emit_anomaly"`
-	SetMeta     map[string]any        `yaml:"set_meta"`
-}
-
-type rawHookAnomalyConfig struct {
-	Code           string `yaml:"code"`
-	Severity       string `yaml:"severity"`
-	Address        string `yaml:"address"`
-	RiskTier       string `yaml:"risk_tier"`
-	Title          string `yaml:"title"`
-	Description    string `yaml:"description"`
-	Summary        string `yaml:"summary"`
-	Recommendation string `yaml:"recommendation"`
+	Name    string            `yaml:"name"`
+	Adapter string            `yaml:"adapter"`
+	Type    string            `yaml:"type"`
+	Command []string          `yaml:"command"`
+	Timeout string            `yaml:"timeout"`
+	OnError string            `yaml:"on_error"`
+	Env     map[string]string `yaml:"env"`
+	When    string            `yaml:"when"`
+	Action  string            `yaml:"action"`
+	Message string            `yaml:"message"`
+	SetMeta map[string]any    `yaml:"set_meta"`
 }
 
 type rawThresholds struct {
@@ -522,7 +497,7 @@ func parseHooksConfig(rawHooks map[string][]rawHookEntry, cfg *Config) error {
 	for stageKey, entries := range rawHooks {
 		stage := strings.ToLower(strings.TrimSpace(stageKey))
 		if !isValidHookStage(stage) {
-			return fmt.Errorf("hooks: unknown stage %q (expected pre_classify, post_classify, pre_analyze, post_analyze, pre_render, or post_render)", stageKey)
+			return fmt.Errorf("hooks: unknown stage %q (expected pre_classify, post_classify, pre_render, or post_render)", stageKey)
 		}
 		parsed := make([]HookConfig, 0, len(entries))
 		for idx, e := range entries {
@@ -598,38 +573,6 @@ func validateHookEntry(stage string, idx int, e rawHookEntry) (HookConfig, error
 		hc.Action = action
 		hc.Message = e.Message
 
-		if e.EmitAnomaly != nil {
-			code := strings.ToUpper(strings.TrimSpace(e.EmitAnomaly.Code))
-			if code == "" {
-				return HookConfig{}, fmt.Errorf("hooks.%s[%d] (%s): emit_anomaly.code is required", stage, idx, name)
-			}
-			sev, ok := model.ParseSeverity(e.EmitAnomaly.Severity)
-			if !ok {
-				return HookConfig{}, fmt.Errorf("hooks.%s[%d] (%s): invalid emit_anomaly.severity %q", stage, idx, name, e.EmitAnomaly.Severity)
-			}
-			summary := strings.TrimSpace(e.EmitAnomaly.Summary)
-			if summary == "" {
-				return HookConfig{}, fmt.Errorf("hooks.%s[%d] (%s): emit_anomaly.summary is required", stage, idx, name)
-			}
-			var tier model.RiskTier
-			if strings.TrimSpace(e.EmitAnomaly.RiskTier) != "" {
-				var okTier bool
-				tier, okTier = model.ParseRiskTier(e.EmitAnomaly.RiskTier)
-				if !okTier {
-					return HookConfig{}, fmt.Errorf("hooks.%s[%d] (%s): invalid emit_anomaly.risk_tier %q", stage, idx, name, e.EmitAnomaly.RiskTier)
-				}
-			}
-			hc.EmitAnomaly = &HookAnomalyConfig{
-				Code:           code,
-				Severity:       sev,
-				Address:        e.EmitAnomaly.Address,
-				RiskTier:       tier,
-				Title:          strings.TrimSpace(e.EmitAnomaly.Title),
-				Description:    strings.TrimSpace(e.EmitAnomaly.Description),
-				Summary:        summary,
-				Recommendation: e.EmitAnomaly.Recommendation,
-			}
-		}
 	}
 
 	return hc, nil
@@ -773,7 +716,7 @@ func validateRuleEntry(idx int, e rawRuleEntry) (RuleConfig, error) {
 
 func isValidHookStage(stage string) bool {
 	switch stage {
-	case "pre_classify", "post_classify", "pre_analyze", "post_analyze", "pre_render", "post_render":
+	case "pre_classify", "post_classify", "pre_render", "post_render":
 		return true
 	default:
 		return false

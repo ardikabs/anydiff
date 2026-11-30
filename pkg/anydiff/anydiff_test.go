@@ -127,6 +127,16 @@ func TestDigestRepoWithHooksConfigAndOverrides(t *testing.T) {
 	}
 
 	callerCfg := config.Default()
+	callerCfg.Rules = []config.RuleConfig{{
+		Name:     "custom-go-rule",
+		Type:     "expr",
+		When:     `meta.ticket == "PLAT-42"`,
+		OnError:  "fail",
+		Code:     "CUSTOM_GO_RULE",
+		Severity: model.SeverityHigh,
+		Address:  "go.mod",
+		Summary:  "Custom config rule triggered.",
+	}}
 	origCollapse := callerCfg.CollapseCount
 
 	var stderr bytes.Buffer
@@ -140,18 +150,10 @@ func TestDigestRepoWithHooksConfigAndOverrides(t *testing.T) {
 		anydiff.WithFilter("go.mod"),
 		anydiff.WithHookStderr(&stderr),
 		anydiff.WithHookMeta(map[string]any{"ticket": "PLAT-42"}),
-		anydiff.WithHook(hook.StagePreAnalyze, "custom-go-hook", func(_ context.Context, req *hook.HookRequest) (*hook.HookResponse, error) {
+		anydiff.WithHook(hook.StagePostClassify, "custom-go-hook", func(_ context.Context, req *hook.HookRequest) (*hook.HookResponse, error) {
 			return &hook.HookResponse{
 				Action: "continue",
-				Anomalies: []model.Anomaly{
-					{
-						Code:     "CUSTOM_GO_RULE",
-						Severity: model.SeverityHigh,
-						Address:  "go.mod",
-						Summary:  "Custom in-process Go hook triggered.",
-					},
-				},
-				Meta: map[string]any{"hook_ran": true},
+				Meta:   map[string]any{"hook_ran": true},
 			}, nil
 		}),
 	)
@@ -211,7 +213,7 @@ func TestDigestConfigLoadersAndHookRunner(t *testing.T) {
 		res, err := anydiff.Digest(context.Background(), anydiff.ModeRepo,
 			anydiff.WithInputBytes([]byte("")),
 			anydiff.WithHookRunner(runner),
-			anydiff.WithHookPolicy(hook.StagePostAnalyze, "warn-hook", "warn", func(_ context.Context, _ *hook.HookRequest) (*hook.HookResponse, error) {
+			anydiff.WithHookPolicy(hook.StagePostClassify, "warn-hook", "warn", func(_ context.Context, _ *hook.HookRequest) (*hook.HookResponse, error) {
 				return &hook.HookResponse{Action: "bogus"}, nil
 			}),
 		)
@@ -321,7 +323,7 @@ func TestDigestValidationErrors(t *testing.T) {
 		{
 			name:    "nil inline hook func",
 			mode:    anydiff.ModeRepo,
-			opts:    []anydiff.Option{anydiff.WithInputBytes([]byte("")), anydiff.WithHook(hook.StagePreAnalyze, "nil-fn", nil)},
+			opts:    []anydiff.Option{anydiff.WithInputBytes([]byte("")), anydiff.WithHook(hook.StagePostClassify, "nil-fn", nil)},
 			wantSub: "hook function is nil",
 		},
 	}

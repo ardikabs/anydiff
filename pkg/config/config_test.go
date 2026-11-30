@@ -173,19 +173,13 @@ risk_tiers:
 func TestLoadBytesHooksConfigAndValidation(t *testing.T) {
 	hooksYAML := `
 hooks:
-  post_analyze:
+  post_classify:
     - name: flag-unpinned
       adapter: tf
       type: expr
       when: 'any(data.digest.changes.creations.fresh_modules, {.source startsWith "git::"})'
-      action: continue
-      emit_anomaly:
-        code: unpinned_module
-        severity: high
-        risk_tier: standard
-        title: "Unpinned Git Module"
-        description: "Module git source lacks an immutable ref."
-        summary: "Unpinned git module"
+      action: abort
+      message: "unpinned git module"
       set_meta:
         checked: true
     - name: external-check
@@ -204,15 +198,15 @@ hooks:
 	if err != nil {
 		t.Fatalf("LoadBytes valid hooks: %v", err)
 	}
-	entries := cfg.Hooks["post_analyze"]
+	entries := cfg.Hooks["post_classify"]
 	if len(entries) != 3 {
-		t.Fatalf("expected 3 post_analyze hooks, got %d", len(entries))
+		t.Fatalf("expected 3 post_classify hooks, got %d", len(entries))
 	}
 	if entries[0].Adapter != model.AdapterTerraform || !entries[0].MatchesAdapter("tf") || entries[0].MatchesAdapter("k8s") {
 		t.Fatalf("unexpected adapter matching on entries[0]: %+v", entries[0])
 	}
-	if entries[0].Type != "expr" || entries[0].EmitAnomaly.Code != "UNPINNED_MODULE" || entries[0].EmitAnomaly.Severity != model.SeverityHigh ||
-		entries[0].EmitAnomaly.Title != "Unpinned Git Module" || entries[0].EmitAnomaly.Description != "Module git source lacks an immutable ref." {
+	if entries[0].Type != "expr" || entries[0].Action != "abort" || entries[0].Message != "unpinned git module" ||
+		entries[0].SetMeta["checked"] != true {
 		t.Fatalf("unexpected expr hook config: %+v", entries[0])
 	}
 	if entries[1].Adapter != "" || !entries[1].MatchesAdapter("terraform") || !entries[1].MatchesAdapter("repo") {
@@ -227,16 +221,15 @@ hooks:
 
 	invalidHooks := []string{
 		"hooks:\n  pre_redact:\n    - type: expr\n      when: 'true'\n",
-		"hooks:\n  post_analyze:\n    - adapter: docker\n      type: expr\n      when: 'true'\n",
-		"hooks:\n  post_analyze:\n    - type: wasm\n",
-		"hooks:\n  post_analyze:\n    - type: exec\n",
-		"hooks:\n  post_analyze:\n    - type: exec\n      command: [\"echo\"]\n      when: 'true'\n",
-		"hooks:\n  post_analyze:\n    - type: expr\n",
-		"hooks:\n  post_analyze:\n    - type: expr\n      when: 'true'\n      command: [\"echo\"]\n",
-		"hooks:\n  post_analyze:\n    - type: exec\n      command: [\"echo\"]\n      timeout: -2s\n",
-		"hooks:\n  post_analyze:\n    - type: exec\n      command: [\"echo\"]\n      on_error: panic\n",
-		"hooks:\n  post_analyze:\n    - type: expr\n      when: 'true'\n      action: halt\n",
-		"hooks:\n  post_analyze:\n    - type: expr\n      when: 'true'\n      emit_anomaly:\n        code: X\n        severity: EXTREME\n        summary: bad\n",
+		"hooks:\n  post_classify:\n    - adapter: docker\n      type: expr\n      when: 'true'\n",
+		"hooks:\n  post_classify:\n    - type: wasm\n",
+		"hooks:\n  post_classify:\n    - type: exec\n",
+		"hooks:\n  post_classify:\n    - type: exec\n      command: [\"echo\"]\n      when: 'true'\n",
+		"hooks:\n  post_classify:\n    - type: expr\n",
+		"hooks:\n  post_classify:\n    - type: expr\n      when: 'true'\n      command: [\"echo\"]\n",
+		"hooks:\n  post_classify:\n    - type: exec\n      command: [\"echo\"]\n      timeout: -2s\n",
+		"hooks:\n  post_classify:\n    - type: exec\n      command: [\"echo\"]\n      on_error: panic\n",
+		"hooks:\n  post_classify:\n    - type: expr\n      when: 'true'\n      action: halt\n",
 	}
 	for _, raw := range invalidHooks {
 		if _, err := LoadBytes([]byte(raw)); err == nil {
@@ -518,5 +511,15 @@ rules:
 				t.Fatalf("error %q does not contain %q", err, "rules[")
 			}
 		})
+	}
+}
+
+func TestAnalyzeStagesUnknown(t *testing.T) {
+	for _, stage := range []string{"pre_analyze", "post_analyze"} {
+		raw := "hooks:\n  " + stage + ":\n    - type: expr\n      when: 'true'\n"
+		_, err := LoadBytes([]byte(raw))
+		if err == nil || !strings.Contains(err.Error(), "unknown stage") {
+			t.Fatalf("expected unknown stage error for %s, got %v", stage, err)
+		}
 	}
 }

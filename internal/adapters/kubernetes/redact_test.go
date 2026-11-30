@@ -13,14 +13,14 @@ import (
 	"github.com/ardikabs/anydiff/pkg/model"
 )
 
-func TestZeroSecretLeakAcrossAllSixHookStagesAndOutputs(t *testing.T) {
+func TestZeroSecretLeakAcrossAllHookStagesAndOutputs(t *testing.T) {
 	ms, err := ParseFile("../../../testdata/k8s/snapshot_risks.yaml")
 	if err != nil {
 		t.Fatalf("parse snapshot_risks.yaml: %v", err)
 	}
 
 	runner := hook.NewRunner(nil)
-	observed := make([]hook.Stage, 0, 6)
+	observed := make([]hook.Stage, 0, len(hook.AllStages()))
 
 	for _, st := range hook.AllStages() {
 		stage := st
@@ -54,8 +54,8 @@ func TestZeroSecretLeakAcrossAllSixHookStagesAndOutputs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("pipeline Execute: %v", err)
 	}
-	if len(observed) != 6 {
-		t.Fatalf("expected all 6 hook stages invoked, got %v", observed)
+	if len(observed) != len(hook.AllStages()) {
+		t.Fatalf("expected all %d hook stages invoked, got %v", len(hook.AllStages()), observed)
 	}
 
 	// Secret: 2 data + 1 stringData + 1 last-applied-configuration = 4

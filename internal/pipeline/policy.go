@@ -32,8 +32,9 @@ func ApplyAnomalyPolicy(digest *model.Digest, cfg *config.Config) {
 	digest.Anomalies = filtered
 }
 
-// BuildGlossaryCatalog combines built-in detector descriptors with any hook-provided
-// descriptors, letting hook descriptors override built-in entries on matching codes.
+// BuildGlossaryCatalog combines registry detector descriptors with descriptors
+// collected at run time (exec rules), letting run-time descriptors override
+// registry entries on matching codes.
 func BuildGlossaryCatalog(reg *detector.Registry, hookGlossary map[string]model.AnomalyDescriptor) map[string]model.AnomalyDescriptor {
 	catalog := make(map[string]model.AnomalyDescriptor)
 	if reg != nil {

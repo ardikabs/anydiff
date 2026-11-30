@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/ardikabs/anydiff/pkg/config"
-	"github.com/ardikabs/anydiff/pkg/model"
 
 	"github.com/expr-lang/expr"
 	"github.com/expr-lang/expr/vm"
@@ -82,39 +81,6 @@ func newExprHook(cfg config.HookConfig) (HookFunc, error) {
 		resp := &HookResponse{
 			Action:  action,
 			Message: cfg.Message,
-		}
-		if cfg.EmitAnomaly != nil {
-			resp.Anomalies = []model.Anomaly{
-				{
-					Code:           cfg.EmitAnomaly.Code,
-					Severity:       cfg.EmitAnomaly.Severity,
-					Address:        cfg.EmitAnomaly.Address,
-					ModuleManaged:  strings.HasPrefix(cfg.EmitAnomaly.Address, "module."),
-					RiskTier:       cfg.EmitAnomaly.RiskTier,
-					Summary:        cfg.EmitAnomaly.Summary,
-					Recommendation: cfg.EmitAnomaly.Recommendation,
-				},
-			}
-			if cfg.EmitAnomaly.Title != "" || cfg.EmitAnomaly.Description != "" {
-				title := cfg.EmitAnomaly.Title
-				if title == "" {
-					title = cfg.EmitAnomaly.Code
-				}
-				desc := cfg.EmitAnomaly.Description
-				if desc == "" {
-					desc = cfg.EmitAnomaly.Summary
-				}
-				resp.Glossary = map[string]model.AnomalyDescriptor{
-					cfg.EmitAnomaly.Code: {
-						Code:            cfg.EmitAnomaly.Code,
-						Title:           title,
-						Description:     desc,
-						DefaultSeverity: cfg.EmitAnomaly.Severity,
-						Recommendation:  cfg.EmitAnomaly.Recommendation,
-						Source:          "hook:" + cfg.Name,
-					},
-				}
-			}
 		}
 		if len(cfg.SetMeta) > 0 {
 			metaCopy := make(map[string]any, len(cfg.SetMeta))

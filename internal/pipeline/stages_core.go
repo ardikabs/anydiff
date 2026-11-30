@@ -69,7 +69,7 @@ type DetectStage struct{}
 func (DetectStage) Name() string { return "detect" }
 
 // Run builds the detector context, executes detectors in registration order, and records findings.
-func (DetectStage) Run(_ context.Context, s *State) error {
+func (DetectStage) Run(ctx context.Context, s *State) error {
 	if s.Adapter == nil {
 		return fmt.Errorf("pipeline adapter is nil")
 	}
@@ -82,6 +82,7 @@ func (DetectStage) Run(_ context.Context, s *State) error {
 	}
 	detectCtx := s.Adapter.BuildDetectContext(s)
 	if detectCtx != nil {
+		detectCtx.Ctx = ctx
 		detectCtx.Anomalies = append([]model.Anomaly(nil), s.Digest.Anomalies...)
 		detectCtx.Hook = s.HookCtx
 		detectCtx.Meta = maps.Clone(s.Meta)
