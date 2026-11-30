@@ -99,7 +99,7 @@ func Digest(ctx context.Context, mode Mode, opts ...Option) (*Result, error) {
 		Format:           formatNorm,
 		FailOn:           failOn,
 		MaxOutputBytes:   cfg.MaxOutputBytes,
-		DetectorRegistry: rule.NewRegistry(adapter.DefaultDetectors(), cfg.BuiltinDetectors, rules),
+		DetectorRegistry: rule.NewRegistry(adapter.DefaultDetectors(), !cfg.DisableBuiltinDetectors, rules),
 		HookRunner:       runner,
 		HookMeta:         o.hookMeta,
 	})
@@ -182,6 +182,9 @@ func resolveConfig(o *options) (*config.Config, error) {
 		if o.cfg != nil {
 			cp := *o.cfg
 			cfg = &cp
+			if err := cfg.Validate(); err != nil {
+				return nil, fmt.Errorf("invalid config: %w", err)
+			}
 		} else {
 			cfg = config.Default()
 		}

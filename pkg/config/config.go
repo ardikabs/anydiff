@@ -28,8 +28,10 @@ type Config struct {
 	RiskTiers                RiskTierRules
 	Hooks                    map[string][]HookConfig
 	Rules                    []RuleConfig
-	// BuiltinDetectors toggles the built-in anomaly detectors. Defaults to true.
-	BuiltinDetectors bool
+	// DisableBuiltinDetectors turns off the built-in anomaly detectors so only
+	// user rules run (YAML: builtin_detectors: false). The zero value keeps them on,
+	// so a hand-built Config behaves like Default().
+	DisableBuiltinDetectors bool
 }
 
 // RuleConfig defines a single user rule declared under `rules:` in .anydiff.yaml.
@@ -135,7 +137,6 @@ func Default() *Config {
 		DisabledAnomalies:        make(map[string]bool),
 		SeverityOverrides:        make(map[string]model.Severity),
 		Hooks:                    make(map[string][]HookConfig),
-		BuiltinDetectors:         true,
 		IdentityFields: []string{
 			"name",
 			"cidr_block",
@@ -480,7 +481,7 @@ func LoadBytes(data []byte) (*Config, error) {
 	}
 
 	if raw.BuiltinDetectors != nil {
-		cfg.BuiltinDetectors = *raw.BuiltinDetectors
+		cfg.DisableBuiltinDetectors = !*raw.BuiltinDetectors
 	}
 
 	if err := parseHooksConfig(raw.Hooks, cfg); err != nil {
@@ -723,6 +724,80 @@ func validateRuleEntry(idx int, e rawRuleEntry) (RuleConfig, error) {
 	}
 
 	return rc, nil
+}
+
+// Validate normalizes and validates Rules and Hooks with the same rules
+// LoadBytes applies to YAML, so a Config built in Go code behaves exactly like
+// one loaded from .anydiff.yaml (adapter aliases, upper-cased codes, default
+// type/on_error/timeout/action, unique rule names, valid hook stages). It
+// replaces c.Rules and c.Hooks with normalized copies and never mutates the
+// slices or maps the caller passed in. It is safe to call on an already
+// loaded Config.
+func (c *Config) Validate() error {
+	if c == nil {
+		return nil
+	}
+	rawRules := make([]rawRuleEntry, len(c.Rules))
+	for i, r := range c.Rules {
+		rawRules[i] = rawRuleEntry{
+			Name:           r.Name,
+			Adapter:        r.Adapter,
+			Type:           r.Type,
+			When:           r.When,
+			Command:        r.Command,
+			Timeout:        durationToRaw(r.Timeout),
+			OnError:        r.OnError,
+			Env:            r.Env,
+			Code:           r.Code,
+			Severity:       string(r.Severity),
+			Address:        r.Address,
+			RiskTier:       string(r.RiskTier),
+			Title:          r.Title,
+			Description:    r.Description,
+			Summary:        r.Summary,
+			Recommendation: r.Recommendation,
+		}
+	}
+	rawHooks := make(map[string][]rawHookEntry, len(c.Hooks))
+	for stage, entries := range c.Hooks {
+		raw := make([]rawHookEntry, len(entries))
+		for i, h := range entries {
+			raw[i] = rawHookEntry{
+				Name:    h.Name,
+				Adapter: h.Adapter,
+				Type:    h.Type,
+				Command: h.Command,
+				Timeout: durationToRaw(h.Timeout),
+				OnError: h.OnError,
+				Env:     h.Env,
+				When:    h.When,
+				Action:  h.Action,
+				Message: h.Message,
+				SetMeta: h.SetMeta,
+			}
+		}
+		rawHooks[stage] = raw
+	}
+
+	next := Config{Hooks: make(map[string][]HookConfig, len(rawHooks))}
+	if err := parseRulesConfig(rawRules, &next); err != nil {
+		return err
+	}
+	if err := parseHooksConfig(rawHooks, &next); err != nil {
+		return err
+	}
+	c.Rules = next.Rules
+	c.Hooks = next.Hooks
+	return nil
+}
+
+// durationToRaw renders a code-supplied duration the way YAML would spell it;
+// zero means "use the default", and negative values are left for the parser to reject.
+func durationToRaw(d time.Duration) string {
+	if d == 0 {
+		return ""
+	}
+	return d.String()
 }
 
 func isValidHookStage(stage string) bool {

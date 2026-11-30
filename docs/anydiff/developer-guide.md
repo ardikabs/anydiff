@@ -185,7 +185,7 @@ type Detector interface {
 | `pre_render` | `digest`, `format`, `max_output_bytes` | Final digest/format tweaks before budget trimming |
 | `post_render` | `output`, `format`, `truncated`, `exit_code` | Wrap/transform rendered output string, emit audit logs/metrics |
 
-Hooks cannot change anomalies: `PostClassifyHookStage` and `PreRenderHookStage` keep the pre-hook `Digest.Anomalies` and `AnomalyGlossary` when applying a `digest` patch. Rules receive the same `HookRequest` with `stage: "detect"` and `data: {digest, anomalies}`.
+Hooks cannot change anomalies: `PostClassifyHookStage` and `PreRenderHookStage` snapshot `Digest.Anomalies` and `AnomalyGlossary` before running hooks and restore them afterwards. This covers `digest` patches from exec/expr hooks and in-process Go `HookFunc`s that mutate the live `*model.Digest` they receive. Rules receive the same `HookRequest` with `stage: "detect"` and `data: {digest, anomalies}`.
 
 For complete per-stage mutability rules, the exec rule response, `type: expr` vs. `type: exec` response semantics, and every adapter's exact `pre_classify`, `changes`, and `stats` schemas, see [Hook & Data Schema Reference](hook-data-reference.md).
 

@@ -118,7 +118,7 @@ func main() {
 }
 ```
 
-Public packages: `pkg/anydiff` (`Digest`, `Render`, functional `With*` options), `pkg/model`, `pkg/config`, and `pkg/hook` (for in-process Go `HookFunc`s).
+Public packages: `pkg/anydiff` (`Digest`, `Render`, functional `With*` options), `pkg/model`, `pkg/config` (including `config.RuleConfig` for rules built in code), and `pkg/hook` (for in-process Go `HookFunc`s). The SDK enforces the same contract as the CLI: `WithConfig` validates code-built rules and hooks like `.anydiff.yaml`, and Go hooks cannot change anomalies. See [Rules from Go (SDK)](docs/anydiff/user-guide.md#rules-from-go-sdk).
 
 ### Everyday & GitOps Usage
 

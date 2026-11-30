@@ -354,11 +354,11 @@ rules:
 	if !r1.MatchesAdapter("terraform") {
 		t.Fatal("Rules[1] without adapter should match all adapters")
 	}
-	if !cfg.BuiltinDetectors {
-		t.Fatal("BuiltinDetectors = false, want true by default")
+	if cfg.DisableBuiltinDetectors {
+		t.Fatal("DisableBuiltinDetectors = true, want false by default")
 	}
-	if !Default().BuiltinDetectors {
-		t.Fatal("Default().BuiltinDetectors = false, want true")
+	if Default().DisableBuiltinDetectors {
+		t.Fatal("Default().DisableBuiltinDetectors = true, want false")
 	}
 }
 
@@ -367,8 +367,8 @@ func TestBuiltinDetectorsToggle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadBytes() error = %v", err)
 	}
-	if cfg.BuiltinDetectors {
-		t.Fatal("BuiltinDetectors = true, want false")
+	if !cfg.DisableBuiltinDetectors {
+		t.Fatal("DisableBuiltinDetectors = false, want true")
 	}
 }
 
@@ -592,5 +592,72 @@ func TestAnalyzeStagesUnknown(t *testing.T) {
 func TestLoadBytesCommentOnly(t *testing.T) {
 	if _, err := LoadBytes([]byte("# all defaults\n")); err != nil {
 		t.Fatalf("LoadBytes(comment only) error = %v, want nil", err)
+	}
+}
+
+func TestValidateNormalizesCodeBuiltRules(t *testing.T) {
+	cfg := &Config{
+		Rules: []RuleConfig{
+			{Name: "a", Adapter: "k8s", When: "true", Code: "x_code", Severity: "high", Summary: "s", RiskTier: "security"},
+			{Name: "b", Type: "EXEC", Command: []string{"./r"}},
+		},
+		Hooks: map[string][]HookConfig{
+			"PRE_RENDER": {{Type: "expr", When: "true"}},
+		},
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+	a, b := cfg.Rules[0], cfg.Rules[1]
+	if a.Type != "expr" || a.Adapter != "kubernetes" || a.Code != "X_CODE" || a.Severity != model.SeverityHigh ||
+		a.RiskTier != model.RiskTierSecurity || a.OnError != "fail" {
+		t.Fatalf("rule a not normalized: %+v", a)
+	}
+	if b.Type != "exec" || b.Timeout != 5*time.Second || b.OnError != "fail" {
+		t.Fatalf("rule b not normalized: %+v", b)
+	}
+	h := cfg.Hooks["pre_render"]
+	if len(h) != 1 || h[0].Name != "pre_render[0]" || h[0].Action != "continue" || h[0].OnError != "fail" || h[0].Timeout != 5*time.Second {
+		t.Fatalf("hook not normalized: %+v", cfg.Hooks)
+	}
+}
+
+func TestValidateRejectsInvalidCodeBuiltConfig(t *testing.T) {
+	cases := map[string]*Config{
+		"rule missing code":     {Rules: []RuleConfig{{Name: "a", When: "true", Severity: "HIGH", Summary: "s"}}},
+		"rule bad severity":     {Rules: []RuleConfig{{Name: "a", When: "true", Code: "C", Severity: "urgent", Summary: "s"}}},
+		"rule bad on_error":     {Rules: []RuleConfig{{Name: "a", When: "true", Code: "C", Severity: "HIGH", Summary: "s", OnError: "panic"}}},
+		"rule duplicate name":   {Rules: []RuleConfig{{Name: "a", Type: "exec", Command: []string{"x"}}, {Name: "a", Type: "exec", Command: []string{"x"}}}},
+		"rule negative timeout": {Rules: []RuleConfig{{Name: "a", Type: "exec", Command: []string{"x"}, Timeout: -time.Second}}},
+		"hook unknown stage":    {Hooks: map[string][]HookConfig{"post_analyze": {{Type: "expr", When: "true"}}}},
+		"hook bad type":         {Hooks: map[string][]HookConfig{"pre_render": {{Type: "wasm"}}}},
+	}
+	for name, cfg := range cases {
+		t.Run(name, func(t *testing.T) {
+			if err := cfg.Validate(); err == nil {
+				t.Fatalf("expected error for %s", name)
+			}
+		})
+	}
+}
+
+func TestValidateDoesNotMutateCallerSlices(t *testing.T) {
+	rules := []RuleConfig{{Name: "a", When: "true", Code: "lower", Severity: "HIGH", Summary: "s"}}
+	cfg := &Config{Rules: rules}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+	if rules[0].Code != "lower" {
+		t.Fatalf("Validate mutated caller's slice: %+v", rules[0])
+	}
+}
+
+func TestZeroValueConfigKeepsBuiltinDetectors(t *testing.T) {
+	var cfg Config
+	if cfg.DisableBuiltinDetectors {
+		t.Fatal("zero-value Config disables built-in detectors")
+	}
+	if Default().DisableBuiltinDetectors {
+		t.Fatal("Default() disables built-in detectors")
 	}
 }

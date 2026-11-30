@@ -141,6 +141,8 @@ func WithBasePath(path string) Option {
 }
 
 // WithConfig supplies a preloaded Config. Passing nil falls back to config.Default().
+// The Config is copied and validated with (*config.Config).Validate, so rules and
+// hooks built in Go code are normalized and rejected exactly like .anydiff.yaml.
 func WithConfig(cfg *config.Config) Option {
 	return func(o *options) {
 		o.cfgKind = configObject

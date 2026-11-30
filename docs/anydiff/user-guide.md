@@ -235,6 +235,21 @@ git diff origin/main...HEAD | anydiff repo -c .anydiff.yaml --enable-hooks --fai
 * **`anomalies.disabled` and `anomalies.severity_overrides`** apply to rule codes exactly as they apply to built-in codes.
 * Addresses flagged by rules are protected from collapsing, and rule anomalies honour `--filter`, like built-in anomalies.
 
+### Rules from Go (SDK)
+
+`pkg/anydiff` callers get the same behaviour as `.anydiff.yaml`. Rules can be loaded with `WithConfigFile` / `WithConfigBytes`, or built in code as `config.RuleConfig` values on a `*config.Config` passed to `WithConfig`. `WithConfig` runs `(*config.Config).Validate()` first, so code-built rules and hooks get the same normalization (adapter aliases, upper-cased codes, defaults for `type`, `on_error`, and `timeout`) and the same errors as YAML. The zero value of `Config.DisableBuiltinDetectors` keeps built-in detectors on, so a hand-built `Config` behaves like `config.Default()`. Exec rules still need `WithEnableConfigExecHooks(true)`.
+
+```go
+cfg := config.Default()
+cfg.Rules = append(cfg.Rules, config.RuleConfig{
+	Name: "flag-secret-rotated", Adapter: "k8s",
+	When: `any(data.digest.changes?.updated ?? [], {.kind == "Secret"})`,
+	Code: "K8S_SECRET_ROTATED_ALERT", Severity: model.SeverityMedium,
+	Summary: "A Kubernetes Secret was modified.",
+})
+res, err := anydiff.Digest(ctx, anydiff.ModeKubernetes, anydiff.WithInputPath("k8s/"), anydiff.WithConfig(cfg))
+```
+
 ### Self-Describing Anomaly Glossary
 
 Whenever any anomaly fires (built-in or rule), `anydiff` includes **only the triggered codes** in `anomaly_glossary` (JSON) and `### Anomaly Glossary` (Markdown). A rule's entry comes from its `title` and `description`. An exec rule can also return a `"glossary": { "<CODE>": { "title": "...", "description": "..." } }` map for extra codes it raises.
@@ -243,7 +258,7 @@ Whenever any anomaly fires (built-in or rule), `anydiff` includes **only the tri
 
 ## 6. Pipeline Hooks (`type: expr` & `type: exec`)
 
-Hooks transform data and integrate with other systems; they cannot raise, remove, or rewrite anomalies, because a `digest` patch keeps the existing `anomalies` (use [rules](#5-writing-rules-rules) to raise them and `anomalies.disabled` to suppress them). `anydiff` runs **4 post-redaction hook stages** identically across `tf`, `k8s`, and `repo`:
+Hooks transform data and integrate with other systems; they cannot raise, remove, or rewrite anomalies: `anydiff` restores the pre-hook `anomalies` after every `post_classify` and `pre_render` stage, whether a hook returned a `digest` patch or, as an in-process Go `HookFunc`, edited the live digest directly (use [rules](#5-writing-rules-rules) to raise them and `anomalies.disabled` to suppress them). `anydiff` runs **4 post-redaction hook stages** identically across `tf`, `k8s`, and `repo`:
 
 | Stage | Typical Use |
 | :--- | :--- |

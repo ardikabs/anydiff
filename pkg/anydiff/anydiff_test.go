@@ -584,3 +584,66 @@ rules:
 		t.Fatal("expected final digest has_changes=true")
 	}
 }
+
+func TestWithConfigValidatesCodeBuiltRules(t *testing.T) {
+	cfg := config.Default()
+	cfg.Rules = []config.RuleConfig{{Name: "bad", When: "true", Severity: model.SeverityHigh, Summary: "missing code"}}
+	_, err := anydiff.Digest(context.Background(), anydiff.ModeRepo,
+		anydiff.WithInputBytes([]byte("")),
+		anydiff.WithConfig(cfg),
+	)
+	if err == nil || !strings.Contains(err.Error(), "rules[0] (bad)") {
+		t.Fatalf("expected rule validation error, got %v", err)
+	}
+}
+
+func TestWithConfigCodeBuiltRuleMatchesYAML(t *testing.T) {
+	plan := "../../testdata/terraform/import_and_forget.json"
+	yamlRes, err := anydiff.Digest(context.Background(), anydiff.ModeTerraform,
+		anydiff.WithInputPath(plan),
+		anydiff.WithConfigBytes([]byte(`
+rules:
+  - name: sdk-parity
+    adapter: tf
+    when: "true"
+    code: sdk_parity
+    severity: medium
+    summary: parity
+`)),
+	)
+	if err != nil {
+		t.Fatalf("yaml Digest: %v", err)
+	}
+	cfg := config.Default()
+	cfg.Rules = []config.RuleConfig{{Name: "sdk-parity", Adapter: "tf", When: "true", Code: "sdk_parity", Severity: "medium", Summary: "parity"}}
+	goRes, err := anydiff.Digest(context.Background(), anydiff.ModeTerraform,
+		anydiff.WithInputPath(plan),
+		anydiff.WithConfig(cfg),
+	)
+	if err != nil {
+		t.Fatalf("go Digest: %v", err)
+	}
+	if string(goRes.Output) != string(yamlRes.Output) {
+		t.Fatalf("code-built rule output differs from YAML rule output:\n--- go\n%s\n--- yaml\n%s", goRes.Output, yamlRes.Output)
+	}
+}
+
+func TestHandBuiltConfigKeepsBuiltinDetectors(t *testing.T) {
+	snapshot := "../../testdata/k8s/snapshot_risks.yaml"
+	res, err := anydiff.Digest(context.Background(), anydiff.ModeKubernetes,
+		anydiff.WithInputPath(snapshot),
+		anydiff.WithConfig(&config.Config{CollapseCount: 5, MaxDiffBytes: 4096}),
+	)
+	if err != nil {
+		t.Fatalf("Digest: %v", err)
+	}
+	fired := false
+	for _, a := range res.Digest.Anomalies {
+		if strings.HasPrefix(a.Code, "K8S_") {
+			fired = true
+		}
+	}
+	if !fired {
+		t.Fatalf("hand-built Config silently disabled built-in detectors: %+v", res.Digest.Anomalies)
+	}
+}
