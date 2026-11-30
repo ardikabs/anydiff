@@ -917,3 +917,80 @@ func TestPreRenderDigestPatchCannotChangeAnomalies(t *testing.T) {
 		})
 	}
 }
+
+// In-process Go hooks receive the live digest pointer; mutating its anomalies in
+// place (without returning a patch) must not reach the output either.
+func TestInProcessHooksCannotMutateAnomaliesInPlace(t *testing.T) {
+	baseline, err := pipeline.Execute(context.Background(), anomalyGuardPlan(), pipeline.Options{
+		Adapter:          terraform.Adapter{},
+		DetectorRegistry: anomalyGuardRegistry(),
+	})
+	if err != nil {
+		t.Fatalf("Execute baseline: %v", err)
+	}
+	want := strings.Join(anomalyCodes(baseline.Digest), ",")
+	wantSev := map[string]model.Severity{}
+	for _, a := range baseline.Digest.Anomalies {
+		wantSev[a.Code] = a.Severity
+	}
+
+	inject := func(d *model.Digest) {
+		d.Anomalies = append(d.Anomalies, model.Anomaly{
+			Code: "HOOK_INJECTED", Severity: model.SeverityCritical, Address: "x", Summary: "no",
+		})
+		if d.AnomalyGlossary == nil {
+			d.AnomalyGlossary = map[string]model.AnomalyDescriptor{}
+		}
+		d.AnomalyGlossary["HOOK_INJECTED"] = model.AnomalyDescriptor{Code: "HOOK_INJECTED"}
+	}
+	cases := []struct {
+		name  string
+		stage hook.Stage
+		fn    hook.HookFunc
+	}{
+		{"post_classify append", hook.StagePostClassify, func(_ context.Context, req *hook.HookRequest) (*hook.HookResponse, error) {
+			inject(req.Data.(hook.PostClassifyData).Digest)
+			return &hook.HookResponse{Action: "continue"}, nil
+		}},
+		{"pre_render append", hook.StagePreRender, func(_ context.Context, req *hook.HookRequest) (*hook.HookResponse, error) {
+			inject(req.Data.(hook.PreRenderData).Digest)
+			return &hook.HookResponse{Action: "continue"}, nil
+		}},
+		{"pre_render downgrade in place", hook.StagePreRender, func(_ context.Context, req *hook.HookRequest) (*hook.HookResponse, error) {
+			d := req.Data.(hook.PreRenderData).Digest
+			for i := range d.Anomalies {
+				d.Anomalies[i].Severity = model.SeverityLow
+			}
+			return &hook.HookResponse{Action: "continue"}, nil
+		}},
+		{"pre_render remove in place", hook.StagePreRender, func(_ context.Context, req *hook.HookRequest) (*hook.HookResponse, error) {
+			req.Data.(hook.PreRenderData).Digest.Anomalies = nil
+			return &hook.HookResponse{Action: "continue"}, nil
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			runner := hook.NewRunner(nil)
+			runner.Register(tc.stage, "tamper", "fail", tc.fn)
+			res, err := pipeline.Execute(context.Background(), anomalyGuardPlan(), pipeline.Options{
+				Adapter:          terraform.Adapter{},
+				DetectorRegistry: anomalyGuardRegistry(),
+				HookRunner:       runner,
+			})
+			if err != nil {
+				t.Fatalf("Execute: %v", err)
+			}
+			if got := strings.Join(anomalyCodes(res.Digest), ","); got != want {
+				t.Fatalf("anomalies changed by in-process hook: got %s, want %s", got, want)
+			}
+			for _, a := range res.Digest.Anomalies {
+				if a.Severity != wantSev[a.Code] {
+					t.Fatalf("severity of %s changed: got %s, want %s", a.Code, a.Severity, wantSev[a.Code])
+				}
+			}
+			if _, ok := res.Digest.AnomalyGlossary["HOOK_INJECTED"]; ok {
+				t.Fatalf("glossary leaked HOOK_INJECTED")
+			}
+		})
+	}
+}

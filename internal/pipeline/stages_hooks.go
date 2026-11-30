@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/ardikabs/anydiff/pkg/hook"
@@ -71,6 +72,7 @@ func (PostClassifyHookStage) Run(ctx context.Context, s *State) error {
 	if !s.Hooks.HasStage(hook.StagePostClassify) {
 		return nil
 	}
+	guard := snapshotAnomalies(s.Digest)
 	initData := hook.PostClassifyData{
 		Digest:                 s.Digest,
 		ExcludedFromHeuristics: []string{},
@@ -96,7 +98,6 @@ func (PostClassifyHookStage) Run(ctx context.Context, s *State) error {
 				return nil, fmt.Errorf("decode post_classify payload: %w", err)
 			}
 			if hasNonNullField(rawMap, "digest") && patch.Digest != nil {
-				keepAnomalies(patch.Digest, cur.Digest)
 				ensureDigestSlices(patch.Digest, s.Adapter)
 				cur.Digest = patch.Digest
 			}
@@ -114,6 +115,7 @@ func (PostClassifyHookStage) Run(ctx context.Context, s *State) error {
 		if d.Digest != nil {
 			s.Digest = d.Digest
 		}
+		guard.restore(s.Digest)
 		if len(d.ExcludedFromHeuristics) > 0 {
 			s.PreExcluded = make(map[string]struct{}, len(d.ExcludedFromHeuristics))
 			for _, addr := range d.ExcludedFromHeuristics {
@@ -137,6 +139,7 @@ func (PreRenderHookStage) Run(ctx context.Context, s *State) error {
 	if !s.Hooks.HasStage(hook.StagePreRender) {
 		return nil
 	}
+	guard := snapshotAnomalies(s.Digest)
 	initPre := hook.PreRenderData{
 		Digest:         s.Digest,
 		Format:         normalizeFormat(s.Format),
@@ -164,7 +167,6 @@ func (PreRenderHookStage) Run(ctx context.Context, s *State) error {
 				return nil, fmt.Errorf("decode pre_render payload: %w", err)
 			}
 			if hasNonNullField(rawMap, "digest") && patch.Digest != nil {
-				keepAnomalies(patch.Digest, cur.Digest)
 				ensureDigestSlices(patch.Digest, s.Adapter)
 				cur.Digest = patch.Digest
 				preMutated = true
@@ -189,6 +191,7 @@ func (PreRenderHookStage) Run(ctx context.Context, s *State) error {
 		if d.Digest != nil {
 			s.Digest = d.Digest
 		}
+		guard.restore(s.Digest)
 		if d.Format != "" {
 			s.Format = d.Format
 		}
@@ -326,17 +329,40 @@ func applyPreClassifyPatch(state *preClassifyPatchState, rawResp any) (any, erro
 	return state.data, nil
 }
 
-// keepAnomalies carries the pre-hook anomalies and glossary into a hook's digest
-// patch. Hooks are transforms only: they can neither raise nor suppress anomalies
-// (suppression belongs to anomalies.disabled), so the patch's own values are ignored.
-func keepAnomalies(patch, prev *model.Digest) {
-	if prev == nil {
-		patch.Anomalies = nil
-		patch.AnomalyGlossary = nil
+// anomalySnapshot holds a deep copy of a digest's anomalies and glossary taken
+// before a transform hook stage. Hooks are transforms only: they can neither
+// raise, suppress, nor rewrite anomalies (suppression belongs to
+// anomalies.disabled). Restoring the snapshot after the stage enforces this for
+// exec/expr digest patches and for in-process Go hooks that mutate the live
+// digest in place alike.
+type anomalySnapshot struct {
+	anomalies []model.Anomaly
+	glossary  map[string]model.AnomalyDescriptor
+}
+
+func snapshotAnomalies(d *model.Digest) anomalySnapshot {
+	if d == nil {
+		return anomalySnapshot{}
+	}
+	snap := anomalySnapshot{anomalies: make([]model.Anomaly, len(d.Anomalies))}
+	for i, a := range d.Anomalies {
+		if a.Evidence != nil {
+			a.Evidence = maps.Clone(a.Evidence)
+		}
+		snap.anomalies[i] = a
+	}
+	if d.AnomalyGlossary != nil {
+		snap.glossary = maps.Clone(d.AnomalyGlossary)
+	}
+	return snap
+}
+
+func (snap anomalySnapshot) restore(d *model.Digest) {
+	if d == nil {
 		return
 	}
-	patch.Anomalies = prev.Anomalies
-	patch.AnomalyGlossary = prev.AnomalyGlossary
+	d.Anomalies = snap.anomalies
+	d.AnomalyGlossary = snap.glossary
 }
 
 func ensureDigestSlices(d *model.Digest, adapter Adapter) {
