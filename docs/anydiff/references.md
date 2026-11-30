@@ -337,7 +337,7 @@ hooks:
 | `--filter` | — | `""` | Boundary-aware prefix filter (resource address, namespace/kind, or file path). |
 | `--collapse-threshold` | — | `5` | Collapse repetitive identical changes at or above N (`0` disables). Overrides `thresholds.collapse_count`. |
 | `--max-diff-bytes` | — | `4096` | Max serialized bytes per resource diff (`0` = unlimited). Overrides `thresholds.max_diff_bytes`. |
-| `--max-output-bytes` | — | `0` | Global output byte cap (`0` = unlimited). Overrides `thresholds.max_output_bytes`. |
+| `--max-output-bytes` | — | `0` | Global output byte cap (`0` = unlimited). Overrides `thresholds.max_output_bytes`. Does not apply to `-f table`, which is already a short summary. |
 | `--verbose-diffs` | — | `false` | Include full before/after values for `STANDARD` updates and formatting-only diffs. |
 | `--fail-on` | — | `""` | Exit with code `2` if any anomaly meets or exceeds `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`. |
 | `--enable-hooks` | — | `false` | Required opt-in flag to execute `type: exec` hooks and rules declared in `.anydiff.yaml`. |

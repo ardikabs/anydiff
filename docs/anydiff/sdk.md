@@ -91,7 +91,7 @@ res, err := anydiff.Digest(ctx, anydiff.ModeKubernetes,
 | `WithColor(true)` | Add ANSI colour to `FormatTable` output (default `false`). JSON and Markdown are unaffected. |
 | `WithFilter(prefix)` | Keep only resources, namespaces/kinds, or file paths matching `prefix`. Anomalies are filtered the same way. |
 | `WithFailOn(model.Severity)` | Set `Result.ExitCode` to `2` when an anomaly at or above this severity fires. |
-| `WithMaxOutputBytes(n)` | Progressive output trimming budget (`0` disables). |
+| `WithMaxOutputBytes(n)` | Progressive output trimming budget (`0` disables). Does not apply to `FormatTable`, which is already a short summary. |
 | `WithMaxDiffBytes(n)` | Per-resource diff truncation (`0` disables). |
 | `WithCollapseThreshold(n)` | Collapse repetitive low-risk entries (`0` disables). |
 | `WithVerboseDiffs(true)` | Keep full before/after values for STANDARD updates and formatting-only diffs. |

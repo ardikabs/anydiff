@@ -65,6 +65,8 @@ anydiff repo -i pr.diff -c rules/repo.yaml --fail-on HIGH
 
 `-f table` prints a summary dashboard for reading in a terminal: a header, a change status, a stats table, an anomalies table, and a glossary of the anomaly codes that fired. Long text wraps inside its cell and is never cut off. The table shows a summary only, not each change: use `-f markdown` or `-f json` for per-change details and evidence.
 
+`--max-output-bytes` does not apply to `-f table`, which is already a short summary.
+
 ```bash
 anydiff tf -i testdata/terraform/repetition_migration.json -f table
 ```
