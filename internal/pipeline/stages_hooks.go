@@ -96,6 +96,7 @@ func (PostClassifyHookStage) Run(ctx context.Context, s *State) error {
 				return nil, fmt.Errorf("decode post_classify payload: %w", err)
 			}
 			if hasNonNullField(rawMap, "digest") && patch.Digest != nil {
+				keepAnomalies(patch.Digest, cur.Digest)
 				ensureDigestSlices(patch.Digest, s.Adapter)
 				cur.Digest = patch.Digest
 			}
@@ -163,6 +164,7 @@ func (PreRenderHookStage) Run(ctx context.Context, s *State) error {
 				return nil, fmt.Errorf("decode pre_render payload: %w", err)
 			}
 			if hasNonNullField(rawMap, "digest") && patch.Digest != nil {
+				keepAnomalies(patch.Digest, cur.Digest)
 				ensureDigestSlices(patch.Digest, s.Adapter)
 				cur.Digest = patch.Digest
 				preMutated = true
@@ -322,6 +324,19 @@ func applyPreClassifyPatch(state *preClassifyPatchState, rawResp any) (any, erro
 	}
 
 	return state.data, nil
+}
+
+// keepAnomalies carries the pre-hook anomalies and glossary into a hook's digest
+// patch. Hooks are transforms only: they can neither raise nor suppress anomalies
+// (suppression belongs to anomalies.disabled), so the patch's own values are ignored.
+func keepAnomalies(patch, prev *model.Digest) {
+	if prev == nil {
+		patch.Anomalies = nil
+		patch.AnomalyGlossary = nil
+		return
+	}
+	patch.Anomalies = prev.Anomalies
+	patch.AnomalyGlossary = prev.AnomalyGlossary
 }
 
 func ensureDigestSlices(d *model.Digest, adapter Adapter) {

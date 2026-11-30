@@ -766,3 +766,154 @@ func (d *staticDetector) Detect(ctx *detector.DetectContext) ([]model.Anomaly, e
 	}
 	return []model.Anomaly{d.anomaly}, nil
 }
+
+func anomalyGuardPlan() *terraform.Plan {
+	return &terraform.Plan{
+		FormatVersion:    "1.2",
+		TerraformVersion: "1.9.8",
+		ResourceChanges: []*tfjson.ResourceChange{
+			{
+				Address:       "module.app.aws_instance.web",
+				ModuleAddress: "module.app",
+				Mode:          tfjson.ManagedResourceMode,
+				Type:          "aws_instance",
+				Name:          "web",
+				Change: &tfjson.Change{
+					Actions: tfjson.Actions{tfjson.ActionCreate},
+					After:   map[string]any{"instance_type": "t3.small"},
+				},
+			},
+		},
+	}
+}
+
+func anomalyGuardRegistry() *detector.Registry {
+	policy := &staticDetector{
+		name: "policy",
+		anomaly: model.Anomaly{
+			Code:     "POLICY_VIOLATION",
+			Severity: model.SeverityHigh,
+			Address:  "module.app.aws_instance.web",
+			Summary:  "Policy violation caught at detect",
+		},
+	}
+	return rule.NewRegistry(terraform.Adapter{}.DefaultDetectors(), true, []detector.Detector{policy})
+}
+
+func anomalyCodes(d *model.Digest) []string {
+	codes := make([]string, 0, len(d.Anomalies))
+	for _, a := range d.Anomalies {
+		codes = append(codes, a.Code+"@"+a.Address)
+	}
+	return codes
+}
+
+func TestPostClassifyDigestPatchCannotAddAnomalies(t *testing.T) {
+	runner := hook.NewRunner(nil)
+	runner.Register(hook.StagePostClassify, "inject", "fail", func(_ context.Context, req *hook.HookRequest) (*hook.HookResponse, error) {
+		var data hook.PostClassifyData
+		if ok, err := hook.DecodeData(req.Data, &data); err != nil || !ok || data.Digest == nil {
+			t.Fatalf("decode post_classify: ok=%v err=%v", ok, err)
+		}
+		data.Digest.Anomalies = append(data.Digest.Anomalies, model.Anomaly{
+			Code:     "HOOK_INJECTED",
+			Severity: model.SeverityCritical,
+			Address:  "module.app.aws_instance.web",
+			Summary:  "hooks must not raise anomalies",
+		})
+		data.Digest.AnomalyGlossary = map[string]model.AnomalyDescriptor{
+			"HOOK_INJECTED": {Code: "HOOK_INJECTED", Title: "Injected"},
+		}
+		return &hook.HookResponse{Action: "continue", Data: map[string]any{"digest": data.Digest}}, nil
+	})
+
+	baseline, err := pipeline.Execute(context.Background(), anomalyGuardPlan(), pipeline.Options{
+		Adapter:          terraform.Adapter{},
+		DetectorRegistry: anomalyGuardRegistry(),
+	})
+	if err != nil {
+		t.Fatalf("Execute baseline: %v", err)
+	}
+	res, err := pipeline.Execute(context.Background(), anomalyGuardPlan(), pipeline.Options{
+		Adapter:          terraform.Adapter{},
+		DetectorRegistry: anomalyGuardRegistry(),
+		HookRunner:       runner,
+	})
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if got, want := strings.Join(anomalyCodes(res.Digest), ","), strings.Join(anomalyCodes(baseline.Digest), ","); got != want {
+		t.Fatalf("post_classify digest patch changed anomalies: got %s, want %s", got, want)
+	}
+	if _, ok := res.Digest.AnomalyGlossary["HOOK_INJECTED"]; ok {
+		t.Fatalf("post_classify digest patch leaked glossary entry: %+v", res.Digest.AnomalyGlossary)
+	}
+}
+
+func TestPreRenderDigestPatchCannotChangeAnomalies(t *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(d *model.Digest)
+	}{
+		{
+			name: "append",
+			mutate: func(d *model.Digest) {
+				d.Anomalies = append(d.Anomalies, model.Anomaly{
+					Code:     "HOOK_INJECTED",
+					Severity: model.SeverityCritical,
+					Address:  "module.app.aws_instance.web",
+					Summary:  "hooks must not raise anomalies",
+				})
+			},
+		},
+		{
+			name: "remove",
+			mutate: func(d *model.Digest) {
+				kept := d.Anomalies[:0]
+				for _, a := range d.Anomalies {
+					if a.Code != "POLICY_VIOLATION" {
+						kept = append(kept, a)
+					}
+				}
+				d.Anomalies = kept
+			},
+		},
+	}
+
+	baseline, err := pipeline.Execute(context.Background(), anomalyGuardPlan(), pipeline.Options{
+		Adapter:          terraform.Adapter{},
+		DetectorRegistry: anomalyGuardRegistry(),
+	})
+	if err != nil {
+		t.Fatalf("Execute baseline: %v", err)
+	}
+	want := strings.Join(anomalyCodes(baseline.Digest), ",")
+	if !strings.Contains(want, "POLICY_VIOLATION") {
+		t.Fatalf("baseline missing POLICY_VIOLATION: %s", want)
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			runner := hook.NewRunner(nil)
+			runner.Register(hook.StagePreRender, "tamper", "fail", func(_ context.Context, req *hook.HookRequest) (*hook.HookResponse, error) {
+				var data hook.PreRenderData
+				if ok, err := hook.DecodeData(req.Data, &data); err != nil || !ok || data.Digest == nil {
+					t.Fatalf("decode pre_render: ok=%v err=%v", ok, err)
+				}
+				tc.mutate(data.Digest)
+				return &hook.HookResponse{Action: "continue", Data: map[string]any{"digest": data.Digest}}, nil
+			})
+			res, err := pipeline.Execute(context.Background(), anomalyGuardPlan(), pipeline.Options{
+				Adapter:          terraform.Adapter{},
+				DetectorRegistry: anomalyGuardRegistry(),
+				HookRunner:       runner,
+			})
+			if err != nil {
+				t.Fatalf("Execute: %v", err)
+			}
+			if got := strings.Join(anomalyCodes(res.Digest), ","); got != want {
+				t.Fatalf("pre_render digest patch changed anomalies: got %s, want %s", got, want)
+			}
+		})
+	}
+}
