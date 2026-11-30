@@ -13,9 +13,10 @@ import (
 
 // Fixed wrap widths, in display columns, for the table encoder's long cells.
 const (
-	wrapWidthText    = 48 // SUMMARY, DESCRIPTION, RECOMMENDATION
-	wrapWidthAddress = 40
-	wrapWidthTitle   = 28
+	wrapWidthSummary      = 40
+	wrapWidthAddress      = 36
+	wrapWidthGlossaryText = 36 // DESCRIPTION, RECOMMENDATION
+	wrapWidthTitle        = 24
 )
 
 const (
@@ -211,12 +212,12 @@ func writeTableAnomalies(b *strings.Builder, anomalies []model.Anomaly, color bo
 		row := []string{
 			sgr(color, severityCode(a.Severity), wrapCell(string(a.Severity), 0)),
 			wrapCell(a.Code, 0),
-			wrapCell(a.Address, wrapWidthAddress),
+			wrapCell(strings.TrimSpace(a.Address), wrapWidthAddress),
 		}
 		if hasTier {
 			row = append(row, wrapCell(string(a.RiskTier), 0))
 		}
-		row = append(row, wrapCell(a.Summary, wrapWidthText))
+		row = append(row, wrapCell(strings.TrimSpace(a.Summary), wrapWidthSummary))
 		rows = append(rows, row)
 	}
 
@@ -253,8 +254,8 @@ func writeTableGlossary(b *strings.Builder, anomalies []model.Anomaly, glossary 
 			wrapCell(displayCode, 0),
 			wrapCell(strings.TrimSpace(desc.Title), wrapWidthTitle),
 			wrapCell(strings.TrimSpace(desc.Source), 0),
-			wrapCell(strings.TrimSpace(desc.Description), wrapWidthText),
-			wrapCell(rec, wrapWidthText),
+			wrapCell(strings.TrimSpace(desc.Description), wrapWidthGlossaryText),
+			wrapCell(rec, wrapWidthGlossaryText),
 		})
 	}
 

@@ -141,6 +141,8 @@ func TestTableBadgeColourFollowsSeverity(t *testing.T) {
 	}{
 		{"high is red", true, []model.Anomaly{anomaly("H", model.SeverityHigh, "h", "s")}, "\x1b[1;30;41m ● CHANGES DETECTED \x1b[0m"},
 		{"medium is yellow", true, []model.Anomaly{anomaly("M", model.SeverityMedium, "m", "s")}, "\x1b[1;30;43m"},
+		{"low only is yellow", true, []model.Anomaly{anomaly("L", model.SeverityLow, "l", "s")}, "\x1b[1;30;43m ● CHANGES DETECTED \x1b[0m"},
+		{"changes without anomalies is yellow", true, nil, "\x1b[1;30;43m ● CHANGES DETECTED \x1b[0m"},
 		{"no changes is green", false, nil, "\x1b[1;30;42m ✓ NO CHANGES \x1b[0m"},
 	}
 	for _, tc := range tests {
@@ -236,15 +238,15 @@ func TestTableWrapsLongSummary(t *testing.T) {
 	}
 	var got []string
 	for _, s := range segs[1:] { // skip header
-		if w := runewidth.StringWidth(s); w > 48 {
-			t.Fatalf("segment %q is %d columns, want <= 48", s, w)
+		if w := runewidth.StringWidth(s); w > 40 {
+			t.Fatalf("segment %q is %d columns, want <= 40", s, w)
 		}
 		got = append(got, strings.Fields(s)...)
 	}
 	if strings.Join(got, " ") != strings.Join(words, " ") {
 		t.Fatalf("words lost or reordered:\ngot  %v\nwant %v", got, words)
 	}
-	if len(segs) < 4 { // header + at least 3 lines for 120 chars at width 48
+	if len(segs) < 4 { // header + at least 3 lines for 120 chars at width 40
 		t.Fatalf("expected at least 3 summary lines:\n%s", out)
 	}
 }
@@ -259,8 +261,8 @@ func TestTableWrapsByDisplayWidth(t *testing.T) {
 	segs := cellSegments(out, 2)
 	joined := ""
 	for _, s := range segs[1:] {
-		if w := runewidth.StringWidth(s); w > 40 {
-			t.Fatalf("segment %q is %d columns, want <= 40", s, w)
+		if w := runewidth.StringWidth(s); w > 36 {
+			t.Fatalf("segment %q is %d columns, want <= 36", s, w)
 		}
 		joined += s
 	}
@@ -343,6 +345,32 @@ func TestTableSanitizesControlCharacters(t *testing.T) {
 	}
 	if !strings.Contains(out, "evil\uFFFD[2Jtext\uFFFD") {
 		t.Fatalf("expected replacement characters:\n%s", out)
+	}
+
+	d.Anomalies = []model.Anomaly{anomaly("A", model.SeverityHigh, "a", "tab\there csi\u009bx first\r\nsecond")}
+	out = renderTable(t, d, Options{})
+	if strings.ContainsAny(out, "\r\t\u009b") {
+		t.Fatalf("control characters leaked:\n%q", out)
+	}
+	segs := cellSegments(out, 3)
+	want := []string{"SUMMARY", "tab here csi\uFFFDx first", "second"}
+	if strings.Join(segs, "|") != strings.Join(want, "|") {
+		t.Fatalf("summary segments = %q, want %q", segs, want)
+	}
+}
+
+func TestTableTrimsSummaryAndAddress(t *testing.T) {
+	d := model.NewDigest("terraform")
+	d.HasChanges = true
+	d.Anomalies = []model.Anomaly{anomaly("A", model.SeverityHigh, "  aws_instance.web\n", "Instance will be replaced.\n")}
+	out := renderTable(t, d, Options{})
+	segs := cellSegments(out, 3)
+	want := []string{"SUMMARY", "Instance will be replaced."}
+	if strings.Join(segs, "|") != strings.Join(want, "|") {
+		t.Fatalf("summary segments = %q, want %q (blank trailing row?):\n%s", segs, want, out)
+	}
+	if addr := cellSegments(out, 2); len(addr) != 2 || addr[1] != "aws_instance.web" {
+		t.Fatalf("address segments = %q", addr)
 	}
 }
 
