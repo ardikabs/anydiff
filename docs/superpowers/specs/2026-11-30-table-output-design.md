@@ -40,7 +40,9 @@ Users asked whether anydiff can show its results as a table. Today there are two
 
 ```
 anydiff Summary · terraform
-Status: Changes detected
+
+ ● CHANGES DETECTED   4 anomalies · highest CRITICAL
+
 Tool 1.10.2 · Format 1.2 · Analyzer 0.1.0 · Redacted fields 2
 Context: env="prod"
 
@@ -64,7 +66,11 @@ Anomaly Glossary (3)
 
 (The sketch shows structure; exact borders are whatever `pterm`'s boxed table draws.)
 
-- **Header lines.** Title with the adapter. Status ("Changes detected" / "No changes detected"). A versions line that includes `Redacted fields N` only when N > 0. `Context:` only when `metadata.extra` is set. Values reuse Markdown's fallbacks (`unknown` for empty tool/format versions).
+- **Status badge.** This is the focal line, on its own with a blank line before and after. It has two parts:
+  - **The badge:** ` ● CHANGES DETECTED ` or ` ✓ NO CHANGES `, in upper case.
+  - **The verdict:** when there are anomalies, `N anomalies · highest <SEVERITY>`; when there are none, `no anomalies`. One anomaly reads `1 anomaly`.
+  Without colour, the symbol, upper case and spacing make the line stand out. With colour, the badge becomes a filled block (see Colour).
+- **Header lines.** The title with the adapter goes above the badge. Below it: a versions line that includes `Redacted fields N` only when N > 0. `Context:` only when `metadata.extra` is set. Values reuse Markdown's fallbacks (`unknown` for empty tool/format versions).
 - **Truncation notice.** When `metadata.truncated` is set: `Truncated: N low-priority item(s) omitted. Re-run with --filter <address> to inspect omitted details.`
 - **Stats.** One boxed table with the keys sorted as headers (same order as Markdown) and the counts right-aligned. Omitted when stats is empty.
 - **Anomalies.** The heading carries the total and per-severity counts in rank order (CRITICAL, HIGH, MEDIUM, LOW), listing only severities that are present. Columns: `SEVERITY`, `CODE`, `ADDRESS`, `SUMMARY`. A `TIER` column appears only when at least one anomaly has a risk tier. Row order is the digest order, which is already sorted. When there are none, show `No anomalies.` instead of a table.
@@ -77,7 +83,8 @@ Anomaly Glossary (3)
 Colour applies only when the caller enables it, and only for `table`. JSON and Markdown never change.
 
 - Severity cells and the severity counts in the heading: CRITICAL bold red, HIGH red, MEDIUM yellow, LOW dim.
-- Section headings bold. Status: "Changes detected" yellow, "No changes detected" green.
+- Section headings bold.
+- **Status badge:** bold black text on a filled background. Yellow means changes with no anomaly at HIGH or above. Red means changes with a HIGH or CRITICAL anomaly. Green means no changes. The `highest <SEVERITY>` word in the verdict uses that severity's colour.
 - Borders stay unstyled.
 - ANSI codes are written by anydiff's own small helper (a fixed SGR table), not by `pterm`'s styles.
 
@@ -103,6 +110,8 @@ Colour applies only when the caller enables it, and only for `table`. JSON and M
 
 - Unit tests in `internal/render/table_test.go`:
   - section presence and order;
+  - the status badge and verdict text for: changes with anomalies, changes without anomalies, no changes, and a single anomaly;
+  - the badge background follows the highest severity when colour is on;
   - `No anomalies.`;
   - the TIER column only when a tier is present;
   - wrapping at the fixed widths;
