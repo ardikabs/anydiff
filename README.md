@@ -118,7 +118,7 @@ func main() {
 }
 ```
 
-Public packages: `pkg/anydiff` (`Digest`, `Render`, functional `With*` options), `pkg/model`, `pkg/config` (including `config.RuleConfig` for rules built in code), `pkg/detector` (implement `detector.Detector` and register it with `anydiff.WithDetector` to write rules in Go), and `pkg/hook` (for in-process Go `HookFunc`s). The SDK enforces the same contract as the CLI: rules come as `expr`, `exec`, or Go detectors; `WithConfig` validates code-built rules and hooks like `.anydiff.yaml`; and Go hooks cannot change anomalies. See [Rules from Go (SDK)](docs/anydiff/user-guide.md#rules-from-go-sdk).
+Public packages: `pkg/anydiff` (`Digest`, `Render`, functional `With*` options), `pkg/model`, `pkg/config` (including `config.RuleConfig` for rules built in code), `pkg/detector` (implement `detector.Detector` and register it with `anydiff.WithDetector` to write rules in Go), and `pkg/hook` (for in-process Go `HookFunc`s). The SDK enforces the same contract as the CLI: rules come as `expr`, `exec`, or Go detectors; `WithConfig` validates code-built rules and hooks like `.anydiff.yaml`; and Go hooks cannot change anomalies. See the [Go SDK Guide](docs/anydiff/sdk.md).
 
 ### Everyday & GitOps Usage
 
@@ -216,6 +216,7 @@ make lint         # golangci-lint (installed locally to bin/)
 ## Documentation
 
 - [Getting Started](docs/anydiff/getting-started.md) — 5-minute onboarding: build, run your first `tf`/`k8s`/`repo` digest (including bundled testdata), drill down, and add CI gates.
+- [Go SDK Guide](docs/anydiff/sdk.md) — Using `pkg/anydiff` from Go: inputs, output options, configuration, rules (`expr`, `exec`, and Go detectors via `WithDetector`), in-process hooks, errors, and guarantees.
 - [User Guide](docs/anydiff/user-guide.md) — Subcommand workflows, `.anydiff.yaml`, writing rules, hooks, GitHub Actions & GitLab CI GitOps recipes, and glossary of terms.
 - [Configuration & CLI Reference](docs/anydiff/references.md) — Complete `.anydiff.yaml` schema, built-in defaults, `rules:` fields, `type: expr` (`when`, `set_meta`, `action`) & `type: exec` (`command`, `timeout`, `env`) hook fields, and CLI flags.
 - [Anomaly Codes & Rule Catalog](docs/anydiff/anomaly-codes.md) — Complete reference of all 26 built-in anomaly codes and curated custom rules.

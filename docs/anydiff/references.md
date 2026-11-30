@@ -12,6 +12,7 @@ This document is the complete reference for `.anydiff.yaml` configuration fields
 `anydiff` only loads a config file when explicitly passed via `--config` / `-c` (there is no implicit auto-discovery).
 
 **Precedence (highest to lowest):**
+
 1. Explicit CLI flags (`--collapse-threshold`, `--max-diff-bytes`, `--max-output-bytes`)
 2. `.anydiff.yaml` passed via `-c` / `--config`
 3. Built-in defaults
@@ -199,6 +200,7 @@ rules:
 Hooks transform data and integrate with other systems. They cannot raise, remove, or rewrite anomalies: a `digest` patch keeps the existing `anomalies` and `anomaly_glossary`. Use [`rules`](#29-top-level-rules) to raise anomalies and `anomalies.disabled` to suppress them.
 
 Valid `<stage>` keys (executed in this order):
+
 1. `pre_classify`
 2. `post_classify`
 3. `pre_render`
@@ -229,6 +231,7 @@ Sandboxed in-process expressions compiled with [`expr-lang/expr`](https://expr-l
 | `set_meta` | `map[string]any` | No | `nil` | Key-value pairs shallow-merged into shared pipeline `meta` when `when` is `true` (see Section 4). |
 
 **Disallowed / unused on `type: expr`:**
+
 - `command`: rejected with a config validation error.
 - `timeout`, `env`: parsed if present but unused (in-process evaluation).
 - `response.data`: `type: expr` hooks cannot mutate stage `data` (use `type: exec` for `data` mutations).
@@ -270,6 +273,7 @@ External executable hooks communicating via `HookRequest` JSON on `stdin` and `H
 | `env` | `map[string]string` | No | `{}` | Extra environment variables appended (in sorted key order) on top of the current process environment. |
 
 **Disallowed / dynamic on `type: exec`:**
+
 - `when`: rejected with a config validation error.
 - `action`, `message`, `set_meta`: not configured statically in YAML for `exec` hooks. Instead, the executable prints a `HookResponse` JSON object to `stdout` containing any of `action`, `message`, `data`, and `meta`. Empty `stdout` is treated as `{"action":"continue"}`.
 
@@ -290,6 +294,7 @@ hooks:
 #### Ad-Hoc CLI `--hook` Flag
 
 `--hook <stage>=<command>` registers a trusted `type: exec` hook without requiring `--enable-hooks`:
+
 - Repeatable; runs after `.anydiff.yaml` hooks for the same `<stage>`.
 - `<command>` is tokenized with quote-aware splitting (single quotes, double quotes, and backslash escapes; no shell unless you invoke `sh -c "..."`).
 - Defaults: `name = "cli-<stage>[<index>]"`, `timeout = 5s`, `on_error = "fail"`.

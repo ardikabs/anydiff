@@ -30,7 +30,7 @@ anydiff/
 ├── rules/                        # Curated opt-in rules: packs (terraform, kubernetes, repo)
 ├── testdata/                     # Synthetic fixtures + golden JSON/Markdown snapshots per adapter
 └── docs/
-    └── anydiff/                  # getting-started.md, user-guide.md, references.md, anomaly-codes.md, hook-data-reference.md, developer-guide.md
+    └── anydiff/                  # getting-started.md, user-guide.md, sdk.md, references.md, anomaly-codes.md, hook-data-reference.md, developer-guide.md
 ```
 
 ### Acyclic Dependency Graph
@@ -137,7 +137,7 @@ type Detector interface {
   * `internal/adapters/terraform/detectors` (11 detectors)
   * `internal/adapters/kubernetes/detectors` (8 detectors)
   * `internal/adapters/repo/detectors` (7 detectors)
-* The built-in catalog is frozen: new findings belong in `rules:` (see `rules/*.yaml`), not new built-in detectors.
+* Built-in detectors are optional. Teams carry their own rules on demand (config `rules:` such as `rules/*.yaml`, or Go detectors through the SDK) and can run them alongside the built-ins or on their own with `builtin_detectors: false`.
 * `pkg/detector` is public: SDK users implement `Detector` and register it with `anydiff.WithDetector`. `rule.External` wraps each one so it sees a copy of the run state (no `AdapterData`), its anomalies are normalized, its descriptors default to `source: "rule:<Name()>"`, and panics become errors. SDK detectors run after the built-ins and config rules.
 * `internal/rule` wraps each `rules:` entry as a `Detector` named `rule:<name>`. `Descriptors()` returns the rule's glossary entry with `source: "rule:<name>"`; exec rules may add more through `DetectContext.Glossary`.
 

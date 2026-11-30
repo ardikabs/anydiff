@@ -36,11 +36,13 @@ Or import `anydiff` directly in Go (`go get github.com/ardikabs/anydiff`):
 
 ```go
 res, err := anydiff.Digest(ctx, anydiff.ModeKubernetes,
-	anydiff.WithBasePath("release-v1/"),
-	anydiff.WithInputPath("release-v2/"),
-	anydiff.WithFormat(anydiff.FormatMarkdown),
+  anydiff.WithBasePath("release-v1/"),
+  anydiff.WithInputPath("release-v2/"),
+  anydiff.WithFormat(anydiff.FormatMarkdown),
 )
 ```
+
+See the [Go SDK Guide](sdk.md) for options, configuration, rules (including Go detectors), and hooks.
 
 ---
 
