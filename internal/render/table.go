@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/mattn/go-runewidth"
 	"github.com/pterm/pterm"
@@ -67,11 +68,9 @@ func encodeTableRaw(d *model.Digest, opts Options) ([]byte, error) {
 			d.Metadata.OmittedCount)
 	}
 
-	if len(d.Stats) > 0 {
-		tbl, err := tableStats(d.Stats)
-		if err != nil {
-			return nil, err
-		}
+	if tbl, err := tableStats(d.Stats); err != nil {
+		return nil, err
+	} else if tbl != "" {
 		b.WriteByte('\n')
 		b.WriteString(tbl)
 		b.WriteByte('\n')
@@ -162,10 +161,16 @@ func writeTableVersions(b *strings.Builder, d *model.Digest) {
 	}
 }
 
+// tableStats renders the non-zero stats, sorted by key, or "" when there are none.
 func tableStats(stats map[string]int) (string, error) {
 	keys := make([]string, 0, len(stats))
-	for k := range stats {
-		keys = append(keys, k)
+	for k, v := range stats {
+		if v != 0 {
+			keys = append(keys, k)
+		}
+	}
+	if len(keys) == 0 {
+		return "", nil
 	}
 	sort.Strings(keys)
 
@@ -175,7 +180,7 @@ func tableStats(stats map[string]int) (string, error) {
 		header[i] = wrapCell(k, 0)
 		values[i] = fmt.Sprintf("%d", stats[k])
 	}
-	return boxedTable([][]string{header, values}, true)
+	return boxedTable([][]string{header, values}, true, false)
 }
 
 func writeTableAnomalies(b *strings.Builder, anomalies []model.Anomaly, color bool) error {
@@ -222,7 +227,7 @@ func writeTableAnomalies(b *strings.Builder, anomalies []model.Anomaly, color bo
 		rows = append(rows, row)
 	}
 
-	tbl, err := boxedTable(rows, false)
+	tbl, err := boxedTable(rows, false, true)
 	if err != nil {
 		return err
 	}
@@ -260,7 +265,7 @@ func writeTableGlossary(b *strings.Builder, anomalies []model.Anomaly, glossary 
 		})
 	}
 
-	tbl, err := boxedTable(rows, false)
+	tbl, err := boxedTable(rows, false, true)
 	if err != nil {
 		return err
 	}
@@ -272,9 +277,11 @@ func writeTableGlossary(b *strings.Builder, anomalies []model.Anomaly, glossary 
 }
 
 // boxedTable renders rows (the first is the header) as a boxed pterm table.
+// rowSeparators draws a "─" line between data rows so multi-line rows stay
+// distinct.
 // Every pterm style is set to an empty style so pterm's global colour state
 // never adds escape codes; colour comes only from sgr in the cell text.
-func boxedTable(rows [][]string, rightAlign bool) (string, error) {
+func boxedTable(rows [][]string, rightAlign, rowSeparators bool) (string, error) {
 	empty := pterm.NewStyle()
 	box := pterm.DefaultBox.WithBoxStyle(empty).WithTextStyle(empty)
 	tbl := pterm.DefaultTable.
@@ -290,6 +297,9 @@ func boxedTable(rows [][]string, rightAlign bool) (string, error) {
 		WithData(rows)
 	if rightAlign {
 		tbl = tbl.WithRightAlignment()
+	}
+	if rowSeparators {
+		tbl = tbl.WithRowSeparator("─")
 	}
 	out, err := tbl.Srender()
 	if err != nil {
@@ -376,14 +386,22 @@ func wrapParagraph(p string, width int) []string {
 
 // splitAtWidth splits s so the head is at most width display columns and
 // holds at least one rune.
+// When s is wider than width, the head ends after the last identifier
+// separator (. / _ -) that fits, and is hard-broken only when none fits.
 func splitAtWidth(s string, width int) (string, string) {
-	w := 0
+	w, lastSep := 0, -1
 	for i, r := range s {
 		rw := runewidth.RuneWidth(r)
 		if w+rw > width && i > 0 {
+			if lastSep > 0 {
+				return s[:lastSep], s[lastSep:]
+			}
 			return s[:i], s[i:]
 		}
 		w += rw
+		if strings.ContainsRune("./_-", r) {
+			lastSep = i + utf8.RuneLen(r)
+		}
 	}
 	return s, ""
 }

@@ -1045,7 +1045,7 @@ func TestPreRenderHookSwitchesToTable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
-	if out := string(res.Output); !strings.Contains(out, "CHANGES DETECTED") || strings.HasPrefix(out, "{") || strings.HasPrefix(out, "# ") {
+	if out := string(res.Output); !strings.Contains(out, "anydiff Summary") || strings.HasPrefix(out, "{") || strings.HasPrefix(out, "# ") {
 		t.Fatalf("expected pre_render to switch output to table, got:\n%s", res.Output)
 	}
 }

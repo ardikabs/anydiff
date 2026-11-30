@@ -461,3 +461,101 @@ func TestTableWrapsGlossaryColumns(t *testing.T) {
 		t.Fatalf("CODE and SOURCE must not wrap:\n%s", glossary)
 	}
 }
+
+func TestTableStatsOnlyNonZero(t *testing.T) {
+	d := model.NewDigest("terraform")
+	d.HasChanges = true
+	d.Stats = map[string]int{"create": 0, "delete": 1, "import": 3, "update": 0}
+	out := renderTable(t, d, Options{})
+	header := cellSegments(out, 0)
+	if len(header) == 0 || header[0] != "delete" {
+		t.Fatalf("stats must start with the first non-zero key:\n%s", out)
+	}
+	stats := out[:strings.Index(out, "Anomalies (")]
+	if !strings.Contains(stats, "│ delete │ import │") || strings.Contains(stats, "create") || strings.Contains(stats, "update") {
+		t.Fatalf("stats must show only non-zero keys, sorted:\n%s", out)
+	}
+
+	for name, s := range map[string]map[string]int{"all zero": {"create": 0, "update": 0}, "empty": {}} {
+		d.Stats = s
+		out := renderTable(t, d, Options{})
+		if strings.Contains(out[:strings.Index(out, "Anomalies (")], "╭") {
+			t.Fatalf("%s: stats table must be omitted:\n%s", name, out)
+		}
+	}
+}
+
+func TestTableBreaksIdentifiersAtSeparators(t *testing.T) {
+	addr := "module.legacy.aws_db_instance.imported_replace"
+	d := model.NewDigest("terraform")
+	d.HasChanges = true
+	d.Anomalies = []model.Anomaly{anomaly("A", model.SeverityHigh, addr, "s")}
+	out := renderTable(t, d, Options{})
+	got := cellSegments(out, 2)[1:]
+	want := []string{"module.legacy.aws_db_instance.", "imported_replace"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("address segments = %q, want %q:\n%s", got, want, out)
+	}
+}
+
+func TestTableHardBreaksWordWithoutSeparators(t *testing.T) {
+	addr := strings.Repeat("abcdefghij", 5) // 50 columns, no separators
+	d := model.NewDigest("terraform")
+	d.HasChanges = true
+	d.Anomalies = []model.Anomaly{anomaly("A", model.SeverityHigh, addr, "s")}
+	out := renderTable(t, d, Options{})
+	got := cellSegments(out, 2)[1:]
+	if len(got) != 2 || runewidth.StringWidth(got[0]) != 36 || strings.Join(got, "") != addr {
+		t.Fatalf("address segments = %q, want a 36-column hard break of %q", got, addr)
+	}
+}
+
+// tableBlocks returns each boxed table in out as its lines.
+func tableBlocks(out string) [][]string {
+	var blocks [][]string
+	var cur []string
+	for _, line := range strings.Split(out, "\n") {
+		switch {
+		case strings.HasPrefix(line, "╭"):
+			cur = []string{line}
+		case cur != nil:
+			cur = append(cur, line)
+			if strings.HasPrefix(line, "╰") {
+				blocks = append(blocks, cur)
+				cur = nil
+			}
+		}
+	}
+	return blocks
+}
+
+func TestTableRowSeparators(t *testing.T) {
+	d := fullDigest()
+	d.Anomalies = append(d.Anomalies, anomaly("REPLACE", model.SeverityMedium, "aws_instance.api",
+		strings.Repeat("a long summary that wraps ", 4)))
+	out := renderTable(t, d, Options{})
+
+	blocks := tableBlocks(out)
+	if len(blocks) != 3 {
+		t.Fatalf("expected stats, anomalies and glossary tables, got %d:\n%s", len(blocks), out)
+	}
+	// stats: header separator only; anomalies: 3 rows; glossary: 2 rows.
+	wantSeparators := []int{1, 3, 2}
+	for i, block := range blocks {
+		seps := 0
+		for _, line := range block {
+			if strings.HasPrefix(line, "│ ─") {
+				seps++
+			}
+			if w, w0 := runewidth.StringWidth(line), runewidth.StringWidth(block[0]); w != w0 {
+				t.Fatalf("table %d line %q is %d columns, want %d", i, line, w, w0)
+			}
+		}
+		if seps != wantSeparators[i] {
+			t.Fatalf("table %d has %d separator lines, want %d:\n%s", i, seps, wantSeparators[i], strings.Join(block, "\n"))
+		}
+		if last := block[len(block)-2]; strings.HasPrefix(last, "│ ─") {
+			t.Fatalf("table %d must not end with a row separator:\n%s", i, strings.Join(block, "\n"))
+		}
+	}
+}
