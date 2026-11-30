@@ -114,7 +114,9 @@ func encodeMarkdownRaw(d *model.Digest, adapter Adapter) ([]byte, error) {
 	return []byte(b.String()), nil
 }
 
-func writeMarkdownGlossary(b *strings.Builder, anomalies []model.Anomaly, glossary map[string]model.AnomalyDescriptor) {
+// glossaryOrder returns the glossary keys ordered by the highest severity
+// each code triggered (descending), then by code.
+func glossaryOrder(anomalies []model.Anomaly, glossary map[string]model.AnomalyDescriptor) []string {
 	maxSev := make(map[string]model.Severity, len(glossary))
 	for _, a := range anomalies {
 		if cur, ok := maxSev[a.Code]; !ok || model.SeverityRank(a.Severity) > model.SeverityRank(cur) {
@@ -134,9 +136,12 @@ func writeMarkdownGlossary(b *strings.Builder, anomalies []model.Anomaly, glossa
 		}
 		return codes[i] < codes[j]
 	})
+	return codes
+}
 
+func writeMarkdownGlossary(b *strings.Builder, anomalies []model.Anomaly, glossary map[string]model.AnomalyDescriptor) {
 	b.WriteString("\n### Anomaly Glossary\n\n")
-	for _, code := range codes {
+	for _, code := range glossaryOrder(anomalies, glossary) {
 		desc := glossary[code]
 		displayCode := desc.Code
 		if displayCode == "" {

@@ -5,14 +5,24 @@ go 1.26.11
 require (
 	github.com/expr-lang/expr v1.18.1
 	github.com/hashicorp/terraform-json v0.29.0
+	github.com/mattn/go-runewidth v0.0.24
+	github.com/pterm/pterm v0.12.84
 	github.com/samber/lo v1.53.0
 	github.com/urfave/cli/v3 v3.14.0
 	gopkg.in/yaml.v3 v3.0.1
 )
 
 require (
+	atomicgo.dev/cursor v0.2.0 // indirect
+	atomicgo.dev/keyboard v0.2.10 // indirect
+	atomicgo.dev/schedule v0.1.0 // indirect
 	github.com/apparentlymart/go-textseg/v15 v15.0.0 // indirect
+	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
+	github.com/containerd/console v1.0.5 // indirect
 	github.com/hashicorp/go-version v1.9.0 // indirect
+	github.com/lithammer/fuzzysearch v1.1.8 // indirect
 	github.com/zclconf/go-cty v1.16.4 // indirect
+	golang.org/x/sys v0.44.0 // indirect
+	golang.org/x/term v0.43.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 )

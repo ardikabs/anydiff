@@ -1,0 +1,405 @@
+package render
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+
+	"github.com/mattn/go-runewidth"
+	"github.com/pterm/pterm"
+
+	"github.com/ardikabs/anydiff/pkg/model"
+)
+
+// renderTable renders d and checks the invariants every table output must hold.
+func renderTable(t *testing.T, d *model.Digest, opts Options) string {
+	t.Helper()
+	out, err := Table(d, opts)
+	if err != nil {
+		t.Fatalf("Table: %v", err)
+	}
+	s := string(out)
+	if !strings.HasSuffix(s, "\n") || strings.HasSuffix(s, "\n\n") {
+		t.Fatalf("output must end with exactly one newline:\n%q", s)
+	}
+	for i, line := range strings.Split(strings.TrimSuffix(s, "\n"), "\n") {
+		if line != strings.TrimRight(line, " \t") {
+			t.Fatalf("line %d has trailing whitespace: %q", i+1, line)
+		}
+	}
+	return s
+}
+
+func anomaly(code string, sev model.Severity, addr, summary string) model.Anomaly {
+	return model.Anomaly{Code: code, Severity: sev, Address: addr, Summary: summary}
+}
+
+func fullDigest() *model.Digest {
+	d := model.NewDigest("terraform")
+	d.HasChanges = true
+	d.Metadata.ToolVersion = "1.10.2"
+	d.Metadata.FormatVersion = "1.2"
+	d.Metadata.RedactedFieldsCount = 2
+	d.Metadata.Extra = map[string]any{"env": "prod"}
+	d.Stats = map[string]int{"create": 0, "delete": 1, "import": 3}
+	d.Anomalies = []model.Anomaly{
+		anomaly("DESTROY_STATEFUL", model.SeverityCritical, "aws_db_instance.main", "Database will be destroyed."),
+		anomaly("REPLACE", model.SeverityHigh, "aws_instance.web", "Instance will be replaced."),
+	}
+	d.AnomalyGlossary = map[string]model.AnomalyDescriptor{
+		"DESTROY_STATEFUL": {Code: "DESTROY_STATEFUL", Title: "Stateful destroy", Description: "A stateful resource is destroyed.", Source: "builtin"},
+		"REPLACE":          {Code: "REPLACE", Title: "Replacement", Description: "A resource is replaced.", Source: "builtin"},
+	}
+	return d
+}
+
+func TestTableSectionsInOrder(t *testing.T) {
+	out := renderTable(t, fullDigest(), Options{})
+
+	markers := []string{
+		"anydiff Summary · terraform",
+		"● CHANGES DETECTED",
+		"Tool ",
+		"Anomalies (",
+		"Anomaly Glossary (",
+		"Details: re-run",
+	}
+	prev := -1
+	for _, m := range markers {
+		idx := strings.Index(out, m)
+		if idx < 0 {
+			t.Fatalf("missing %q in:\n%s", m, out)
+		}
+		if idx <= prev {
+			t.Fatalf("%q out of order in:\n%s", m, out)
+		}
+		prev = idx
+	}
+
+	for _, want := range []string{
+		"Tool 1.10.2 · Format 1.2 · Analyzer " + model.AnalyzerVersion + " · Redacted fields 2\n",
+		"Context: env=\"prod\"\n",
+		"Details: re-run with -f markdown or -f json for per-change details and evidence.\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in:\n%s", want, out)
+		}
+	}
+}
+
+func TestTableHeaderFallbacks(t *testing.T) {
+	d := model.NewDigest("terraform")
+	out := renderTable(t, d, Options{})
+	want := "Tool unknown · Format unknown · Analyzer " + model.AnalyzerVersion + "\n"
+	if !strings.Contains(out, want) {
+		t.Fatalf("missing %q in:\n%s", want, out)
+	}
+	for _, unwanted := range []string{"Redacted fields", "Context:", "Truncated:"} {
+		if strings.Contains(out, unwanted) {
+			t.Fatalf("unexpected %q in:\n%s", unwanted, out)
+		}
+	}
+}
+
+func TestTableStatusBadge(t *testing.T) {
+	four := []model.Anomaly{
+		anomaly("A", model.SeverityCritical, "a", "s"),
+		anomaly("B", model.SeverityHigh, "b", "s"),
+		anomaly("C", model.SeverityLow, "c", "s"),
+		anomaly("D", model.SeverityMedium, "d", "s"),
+	}
+	tests := []struct {
+		name      string
+		changes   bool
+		anomalies []model.Anomaly
+		want      string
+	}{
+		{"changes with anomalies", true, four, "● CHANGES DETECTED   4 anomalies · highest CRITICAL"},
+		{"changes without anomalies", true, nil, "● CHANGES DETECTED   no anomalies"},
+		{"no changes", false, nil, "✓ NO CHANGES   no anomalies"},
+		{"single anomaly", true, []model.Anomaly{anomaly("L", model.SeverityLow, "l", "s")}, "1 anomaly · highest LOW"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			d := model.NewDigest("terraform")
+			d.HasChanges = tc.changes
+			d.Anomalies = tc.anomalies
+			out := renderTable(t, d, Options{})
+			if !strings.Contains(out, tc.want) {
+				t.Fatalf("missing %q in:\n%s", tc.want, out)
+			}
+		})
+	}
+}
+
+func TestTableBadgeColourFollowsSeverity(t *testing.T) {
+	tests := []struct {
+		name      string
+		changes   bool
+		anomalies []model.Anomaly
+		want      string
+	}{
+		{"high is red", true, []model.Anomaly{anomaly("H", model.SeverityHigh, "h", "s")}, "\x1b[1;30;41m ● CHANGES DETECTED \x1b[0m"},
+		{"medium is yellow", true, []model.Anomaly{anomaly("M", model.SeverityMedium, "m", "s")}, "\x1b[1;30;43m"},
+		{"no changes is green", false, nil, "\x1b[1;30;42m ✓ NO CHANGES \x1b[0m"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			d := model.NewDigest("terraform")
+			d.HasChanges = tc.changes
+			d.Anomalies = tc.anomalies
+			out := renderTable(t, d, Options{Color: true})
+			if !strings.Contains(out, tc.want) {
+				t.Fatalf("missing %q in:\n%q", tc.want, out)
+			}
+		})
+	}
+}
+
+func TestTableAnomalyHeadingCounts(t *testing.T) {
+	d := model.NewDigest("terraform")
+	d.HasChanges = true
+	d.Anomalies = []model.Anomaly{
+		anomaly("A", model.SeverityCritical, "a", "s"),
+		anomaly("B", model.SeverityHigh, "b", "s"),
+		anomaly("C", model.SeverityHigh, "c", "s"),
+		anomaly("D", model.SeverityMedium, "d", "s"),
+	}
+	out := renderTable(t, d, Options{})
+	want := "Anomalies (4) · 1 CRITICAL · 2 HIGH · 1 MEDIUM\n"
+	if !strings.Contains(out, want) {
+		t.Fatalf("missing %q in:\n%s", want, out)
+	}
+	if strings.Contains(out, "LOW") {
+		t.Fatalf("severity with zero findings must not appear:\n%s", out)
+	}
+}
+
+func TestTableTierColumnOnlyWhenPresent(t *testing.T) {
+	d := model.NewDigest("terraform")
+	d.HasChanges = true
+	d.Anomalies = []model.Anomaly{anomaly("A", model.SeverityHigh, "a", "s")}
+	if out := renderTable(t, d, Options{}); strings.Contains(out, "TIER") {
+		t.Fatalf("TIER column without any tier:\n%s", out)
+	}
+	d.Anomalies[0].RiskTier = model.RiskTierStateful
+	out := renderTable(t, d, Options{})
+	if !strings.Contains(out, "TIER") || !strings.Contains(out, "STATEFUL") {
+		t.Fatalf("missing TIER column:\n%s", out)
+	}
+}
+
+func TestTableNoAnomalies(t *testing.T) {
+	d := model.NewDigest("terraform")
+	d.HasChanges = true
+	out := renderTable(t, d, Options{})
+	if !strings.Contains(out, "No anomalies.") {
+		t.Fatalf("missing No anomalies.:\n%s", out)
+	}
+	if strings.Contains(out, "SEVERITY") {
+		t.Fatalf("unexpected anomaly table:\n%s", out)
+	}
+}
+
+// cellSegments returns the trimmed text of column col (0-based) for every
+// table line that has a cell at that column.
+func cellSegments(out string, col int) []string {
+	var segs []string
+	for _, line := range strings.Split(out, "\n") {
+		if !strings.HasPrefix(line, "│") || strings.HasPrefix(line, "│ ─") {
+			continue
+		}
+		inner := strings.TrimSuffix(strings.TrimPrefix(line, "│"), "│")
+		cells := strings.Split(inner, "│")
+		if col < len(cells) {
+			segs = append(segs, strings.TrimSpace(cells[col]))
+		}
+	}
+	return segs
+}
+
+func TestTableWrapsLongSummary(t *testing.T) {
+	summary := strings.Repeat("lorem ipsum dolor sit amet ", 5)[:120]
+	if len(summary) != 120 {
+		t.Fatalf("summary is %d chars", len(summary))
+	}
+	words := strings.Fields(summary)
+
+	d := model.NewDigest("terraform")
+	d.HasChanges = true
+	d.Anomalies = []model.Anomaly{anomaly("A", model.SeverityHigh, "a", summary)}
+	out := renderTable(t, d, Options{})
+
+	segs := cellSegments(out, 3)
+	if len(segs) < 2 {
+		t.Fatalf("expected the summary to wrap:\n%s", out)
+	}
+	var got []string
+	for _, s := range segs[1:] { // skip header
+		if w := runewidth.StringWidth(s); w > 48 {
+			t.Fatalf("segment %q is %d columns, want <= 48", s, w)
+		}
+		got = append(got, strings.Fields(s)...)
+	}
+	if strings.Join(got, " ") != strings.Join(words, " ") {
+		t.Fatalf("words lost or reordered:\ngot  %v\nwant %v", got, words)
+	}
+	if len(segs) < 4 { // header + at least 3 lines for 120 chars at width 48
+		t.Fatalf("expected at least 3 summary lines:\n%s", out)
+	}
+}
+
+func TestTableWrapsByDisplayWidth(t *testing.T) {
+	addr := strings.Repeat("資", 30) // 60 display columns
+	d := model.NewDigest("terraform")
+	d.HasChanges = true
+	d.Anomalies = []model.Anomaly{anomaly("A", model.SeverityHigh, addr, "s")}
+	out := renderTable(t, d, Options{})
+
+	segs := cellSegments(out, 2)
+	joined := ""
+	for _, s := range segs[1:] {
+		if w := runewidth.StringWidth(s); w > 40 {
+			t.Fatalf("segment %q is %d columns, want <= 40", s, w)
+		}
+		joined += s
+	}
+	if joined != addr {
+		t.Fatalf("address not preserved: %q", joined)
+	}
+
+	width := -1
+	for _, line := range strings.Split(out, "\n") {
+		if !strings.HasPrefix(line, "│") && !strings.HasPrefix(line, "╭") && !strings.HasPrefix(line, "╰") {
+			continue
+		}
+		w := runewidth.StringWidth(line)
+		if width < 0 {
+			width = w
+		} else if w != width {
+			t.Fatalf("table line %q is %d columns, want %d:\n%s", line, w, width, out)
+		}
+	}
+}
+
+func TestTableGlossaryRecommendationFallback(t *testing.T) {
+	d := model.NewDigest("terraform")
+	d.HasChanges = true
+	a1 := anomaly("FALLBACK", model.SeverityHigh, "a", "s")
+	a1.Recommendation = "anomaly-level advice"
+	a2 := anomaly("OWN", model.SeverityLow, "b", "s")
+	a2.Recommendation = "should not appear"
+	d.Anomalies = []model.Anomaly{a1, a2}
+	d.AnomalyGlossary = map[string]model.AnomalyDescriptor{
+		"FALLBACK": {Code: "FALLBACK", Title: "Fallback"},
+		"OWN":      {Code: "OWN", Title: "Own", Recommendation: "descriptor advice"},
+	}
+	out := renderTable(t, d, Options{})
+	for _, want := range []string{"anomaly-level advice", "descriptor advice", "Anomaly Glossary (2)"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "should not appear") {
+		t.Fatalf("descriptor recommendation must win:\n%s", out)
+	}
+	if strings.Index(out, "│ FALLBACK") > strings.Index(out, "│ OWN") {
+		t.Fatalf("glossary must be ordered by highest severity:\n%s", out)
+	}
+}
+
+func TestTableNoEscapesWhenColourOff(t *testing.T) {
+	prev := pterm.PrintColor
+	pterm.PrintColor = true
+	t.Cleanup(func() { pterm.PrintColor = prev })
+
+	out := renderTable(t, fullDigest(), Options{})
+	if n := bytes.Count([]byte(out), []byte("\x1b")); n != 0 {
+		t.Fatalf("found %d escape bytes with colour off:\n%q", n, out)
+	}
+}
+
+func TestTableSeverityColouredWhenOn(t *testing.T) {
+	out := renderTable(t, fullDigest(), Options{Color: true})
+	for _, want := range []string{
+		"\x1b[1;31mCRITICAL\x1b[0m",
+		"\x1b[31mHIGH\x1b[0m",
+		"\x1b[1mAnomalies (2)\x1b[0m",
+		"\x1b[1mAnomaly Glossary (2)\x1b[0m",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in:\n%q", want, out)
+		}
+	}
+}
+
+func TestTableSanitizesControlCharacters(t *testing.T) {
+	d := model.NewDigest("terraform")
+	d.HasChanges = true
+	d.Anomalies = []model.Anomaly{anomaly("A", model.SeverityHigh, "addr\x1b]0;x\x07", "evil\x1b[2Jtext\r")}
+	out := renderTable(t, d, Options{})
+	if strings.ContainsAny(out, "\x1b\r\x07") {
+		t.Fatalf("control characters leaked:\n%q", out)
+	}
+	if !strings.Contains(out, "evil\uFFFD[2Jtext\uFFFD") {
+		t.Fatalf("expected replacement characters:\n%s", out)
+	}
+}
+
+func TestTableEmptyDigest(t *testing.T) {
+	for name, d := range map[string]*model.Digest{"nil": nil, "empty": model.NewDigest("")} {
+		t.Run(name, func(t *testing.T) {
+			out := renderTable(t, d, Options{})
+			for _, want := range []string{"anydiff Summary", "NO CHANGES", "No anomalies.", "Details: re-run"} {
+				if !strings.Contains(out, want) {
+					t.Fatalf("missing %q in:\n%s", want, out)
+				}
+			}
+		})
+	}
+}
+
+func TestTableTruncationNotice(t *testing.T) {
+	d := fullDigest()
+	d.Metadata.Truncated = true
+	d.Metadata.OmittedCount = 3
+	out := renderTable(t, d, Options{})
+	want := "Truncated: 3 low-priority item(s) omitted. Re-run with --filter <address> to inspect omitted details.\n"
+	if !strings.Contains(out, want) {
+		t.Fatalf("missing %q in:\n%s", want, out)
+	}
+}
+
+func TestRenderWithOptionsTable(t *testing.T) {
+	d := fullDigest()
+	want, err := Table(d, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, truncated, err := RenderWithOptions(d, FormatTable, 0, Options{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if truncated {
+		t.Fatal("unexpected truncation")
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("RenderWithOptions differs from Table:\n%s\n---\n%s", got, want)
+	}
+
+	if _, _, err := RenderWithOptions(d, "yaml", 0, Options{}, nil); err == nil ||
+		!strings.Contains(err.Error(), "(supported: "+SupportedFormatsText+")") {
+		t.Fatalf("expected unsupported format error, got %v", err)
+	}
+}
+
+func TestSupportedFormat(t *testing.T) {
+	for _, f := range []string{"json", "markdown", "table"} {
+		if !SupportedFormat(f) {
+			t.Fatalf("%q should be supported", f)
+		}
+	}
+	if SupportedFormat("yaml") {
+		t.Fatal("yaml should not be supported")
+	}
+}
