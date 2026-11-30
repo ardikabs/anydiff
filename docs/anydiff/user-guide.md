@@ -176,7 +176,7 @@ Parse ─▶ Secret Redaction ─▶ [pre_classify] ─▶ Classify ─▶ [post
 | `address`, `risk_tier`, `recommendation` | both | Optional anomaly fields (also defaults for `exec`). |
 | `title`, `description` | both | Glossary entry for `code` (`title` defaults to the code, `description` to `summary`). |
 
-See [Configuration & CLI Reference](references.md#top-level-rules) for validation details.
+See [Configuration & CLI Reference](references.md#29-top-level-rules) for validation details.
 
 ### What a Rule Sees
 
