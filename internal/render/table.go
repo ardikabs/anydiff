@@ -321,7 +321,8 @@ func colourSeverityCells(tbl string, color bool) string {
 // rowSeparators draws a "─" line between data rows so multi-line rows stay
 // distinct.
 // Every pterm style is set to an empty style so pterm's global colour state
-// never adds escape codes; colour comes only from sgr in the cell text.
+// never adds escape codes. Cells are plain text: severity colour is added to
+// the finished table by colourSeverityCells.
 func boxedTable(rows [][]string, rightAlign, rowSeparators bool) (string, error) {
 	empty := pterm.NewStyle()
 	box := pterm.DefaultBox.WithBoxStyle(empty).WithTextStyle(empty)
