@@ -4,6 +4,7 @@ import (
 	"io"
 
 	"github.com/ardikabs/anydiff/pkg/config"
+	"github.com/ardikabs/anydiff/pkg/detector"
 	"github.com/ardikabs/anydiff/pkg/hook"
 	"github.com/ardikabs/anydiff/pkg/model"
 )
@@ -87,6 +88,8 @@ type options struct {
 	verboseDiffs bool
 	failOn       model.Severity
 
+	detectors []detector.Detector
+
 	hookRunner       *hook.Runner
 	inlineHooks      []inlineHook
 	cliHooks         []hook.CLIHookSpec
@@ -137,6 +140,28 @@ func WithBaseReader(r io.Reader) Option {
 func WithBasePath(path string) Option {
 	return func(o *options) {
 		o.base = inputSpec{kind: inputPath, path: path}
+	}
+}
+
+// WithDetector registers a Go rule: any detector.Detector implementation. It runs in
+// the detect stage after the built-in detectors and the config `rules:`, in
+// registration order, and follows the same contract as expr and exec rules:
+//   - it receives a copy of the run state (digest, findings so far in
+//     ctx.Anomalies, hook context, and meta), so it can only add findings by
+//     returning them;
+//   - returned anomalies are validated and normalized (code upper-cased,
+//     severity/risk tier parsed);
+//   - glossary descriptors without a Source are attributed to "rule:<Name()>";
+//   - anomalies.disabled, severity_overrides, collapse protection, and --filter
+//     apply to its codes;
+//   - an error or panic fails the run.
+//
+// Name() must be non-empty and unique across SDK detectors and config rules.
+// The detector runs for whichever mode Digest is called with, so register it
+// only on the calls it applies to.
+func WithDetector(d detector.Detector) Option {
+	return func(o *options) {
+		o.detectors = append(o.detectors, d)
 	}
 }
 

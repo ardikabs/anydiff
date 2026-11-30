@@ -15,12 +15,12 @@ anydiff/
 │   ├── anydiff/                  # Public Go SDK facade: Digest(ctx, mode, opts...), Render, With* functional options
 │   ├── model/                    # Shared Digest envelope + TerraformChanges, KubernetesChanges, RepoChanges (stdlib only)
 │   ├── config/                   # .anydiff.yaml loader, merge semantics, glob matcher, adapter-scoped rules & hooks
-│   └── hook/                     # 4-stage HookRequest/HookResponse engine (type: exec + type: expr + Go HookFunc)
+│   ├── hook/                     # 4-stage HookRequest/HookResponse engine (type: exec + type: expr + Go HookFunc)
+│   └── detector/                 # Public Detector interface, DetectContext & Registry (built-ins and SDK Go rules)
 ├── internal/
 │   ├── redact/                   # Generic recursive two-sided union redaction tree & value comparison
 │   ├── diff/                     # Minimal attr diffs, UTF-8 safe truncation, IAM JSON diff, similarity scoring
-│   ├── detector/                 # Domain-agnostic Detector interface, DetectContext & Registry
-│   ├── rule/                     # Wraps rules: entries (expr + exec) as detectors for the detect stage
+│   ├── rule/                     # Wraps rules: entries (expr + exec) and SDK Go detectors for the detect stage
 │   ├── render/                   # Shared deterministic JSON & Markdown renderers + budget trimming framework
 │   ├── pipeline/                 # Adapter interface, Stage interface, shared State, DefaultPipeline (9 stages) & Execute
 │   └── adapters/
@@ -36,10 +36,10 @@ anydiff/
 ### Acyclic Dependency Graph
 
 * `pkg/model`, `internal/redact` → stdlib only
-* `pkg/config`, `pkg/hook`, `internal/detector`, `internal/rule`, `internal/diff`, `internal/render` → core types only (zero adapter imports)
+* `pkg/config`, `pkg/hook`, `pkg/detector`, `internal/rule`, `internal/diff`, `internal/render` → core types only (zero adapter imports)
 * `internal/pipeline` → core packages only; delegates all domain work through `pipeline.Adapter`
 * `internal/adapters/{terraform,kubernetes,repo}` → implement `pipeline.Adapter` and `detector.Detector`
-* `pkg/anydiff` → public Go facade wiring `pkg/{model,config,hook}` with `internal/pipeline`, `internal/rule`, and built-in adapters
+* `pkg/anydiff` → public Go facade wiring `pkg/{model,config,hook,detector}` with `internal/pipeline`, `internal/rule`, and built-in adapters
 * `cmd/anydiff` → CLI wrapper calling `pkg/anydiff.Digest()`
 
 ---
@@ -109,7 +109,7 @@ Every adapter emits the exact same outer JSON structure:
 
 ---
 
-## 4. Pluggable `Detector` Interface (`internal/detector/`)
+## 4. Pluggable `Detector` Interface (`pkg/detector/`)
 
 ```go
 type DetectContext struct {
@@ -138,6 +138,7 @@ type Detector interface {
   * `internal/adapters/kubernetes/detectors` (8 detectors)
   * `internal/adapters/repo/detectors` (7 detectors)
 * The built-in catalog is frozen: new findings belong in `rules:` (see `rules/*.yaml`), not new built-in detectors.
+* `pkg/detector` is public: SDK users implement `Detector` and register it with `anydiff.WithDetector`. `rule.External` wraps each one so it sees a copy of the run state (no `AdapterData`), its anomalies are normalized, its descriptors default to `source: "rule:<Name()>"`, and panics become errors. SDK detectors run after the built-ins and config rules.
 * `internal/rule` wraps each `rules:` entry as a `Detector` named `rule:<name>`. `Descriptors()` returns the rule's glossary entry with `source: "rule:<name>"`; exec rules may add more through `DetectContext.Glossary`.
 
 ---

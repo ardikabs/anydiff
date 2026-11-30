@@ -11,8 +11,8 @@ import (
 
 	"github.com/expr-lang/expr/vm"
 
-	"github.com/ardikabs/anydiff/internal/detector"
 	"github.com/ardikabs/anydiff/pkg/config"
+	"github.com/ardikabs/anydiff/pkg/detector"
 	"github.com/ardikabs/anydiff/pkg/hook"
 	"github.com/ardikabs/anydiff/pkg/model"
 )

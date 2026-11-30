@@ -10,6 +10,7 @@ import (
 
 	"github.com/ardikabs/anydiff/pkg/anydiff"
 	"github.com/ardikabs/anydiff/pkg/config"
+	"github.com/ardikabs/anydiff/pkg/detector"
 	"github.com/ardikabs/anydiff/pkg/hook"
 	"github.com/ardikabs/anydiff/pkg/model"
 )
@@ -647,3 +648,106 @@ func TestHandBuiltConfigKeepsBuiltinDetectors(t *testing.T) {
 		t.Fatalf("hand-built Config silently disabled built-in detectors: %+v", res.Digest.Anomalies)
 	}
 }
+
+type bulkDeleteDetector struct{ seenPrior []string }
+
+func (*bulkDeleteDetector) Name() string { return "bulk-delete" }
+
+func (*bulkDeleteDetector) Descriptors() []model.AnomalyDescriptor {
+	return []model.AnomalyDescriptor{{
+		Code: "TEAM_BULK_DELETE", Title: "Bulk Delete (Team Term)", Description: "Our team's wording.",
+		DefaultSeverity: model.SeverityHigh,
+	}}
+}
+
+func (d *bulkDeleteDetector) Detect(ctx *detector.DetectContext) ([]model.Anomaly, error) {
+	for _, a := range ctx.Anomalies {
+		d.seenPrior = append(d.seenPrior, a.Code)
+	}
+	if ctx.Digest.Stats["delete"] < 1 {
+		return nil, nil
+	}
+	return []model.Anomaly{{
+		Code: "TEAM_BULK_DELETE", Severity: model.SeverityHigh, Address: "plan",
+		Summary: "Plan deletes resources.", Recommendation: "Confirm with the owning team.",
+	}}, nil
+}
+
+func TestWithDetectorRunsAfterBuiltinsAndRules(t *testing.T) {
+	det := &bulkDeleteDetector{}
+	res, err := anydiff.Digest(context.Background(), anydiff.ModeTerraform,
+		anydiff.WithInputPath("../../testdata/terraform/import_and_forget.json"),
+		anydiff.WithConfigBytes([]byte(`
+rules:
+  - name: yaml-first
+    adapter: tf
+    when: "true"
+    code: YAML_FIRST
+    severity: LOW
+    summary: yaml rule
+`)),
+		anydiff.WithDetector(det),
+	)
+	if err != nil {
+		t.Fatalf("Digest: %v", err)
+	}
+	var found *model.Anomaly
+	for i, a := range res.Digest.Anomalies {
+		if a.Code == "TEAM_BULK_DELETE" {
+			found = &res.Digest.Anomalies[i]
+		}
+	}
+	if found == nil {
+		t.Fatalf("SDK detector anomaly missing: %+v", res.Digest.Anomalies)
+	}
+	desc, ok := res.Digest.AnomalyGlossary["TEAM_BULK_DELETE"]
+	if !ok || desc.Source != "rule:bulk-delete" || desc.Title != "Bulk Delete (Team Term)" {
+		t.Fatalf("glossary entry = %+v (ok=%v)", desc, ok)
+	}
+	prior := strings.Join(det.seenPrior, ",")
+	if !strings.Contains(prior, "YAML_FIRST") || !strings.Contains(prior, "DESTRUCTIVE_STATEFUL_CHANGE") {
+		t.Fatalf("SDK detector should see built-in and YAML rule findings, saw %s", prior)
+	}
+}
+
+func TestWithDetectorHonoursPolicy(t *testing.T) {
+	res, err := anydiff.Digest(context.Background(), anydiff.ModeTerraform,
+		anydiff.WithInputPath("../../testdata/terraform/import_and_forget.json"),
+		anydiff.WithConfigBytes([]byte("anomalies:\n  severity_overrides:\n    TEAM_BULK_DELETE: LOW\n")),
+		anydiff.WithDetector(&bulkDeleteDetector{}),
+	)
+	if err != nil {
+		t.Fatalf("Digest: %v", err)
+	}
+	for _, a := range res.Digest.Anomalies {
+		if a.Code == "TEAM_BULK_DELETE" && a.Severity != model.SeverityLow {
+			t.Fatalf("severity override not applied: %+v", a)
+		}
+	}
+}
+
+func TestWithDetectorValidation(t *testing.T) {
+	cases := map[string][]anydiff.Option{
+		"nil detector":  {anydiff.WithDetector(nil)},
+		"empty name":    {anydiff.WithDetector(&namedDetector{name: " "})},
+		"duplicate sdk": {anydiff.WithDetector(&bulkDeleteDetector{}), anydiff.WithDetector(&bulkDeleteDetector{})},
+		"clashes with yaml rule": {
+			anydiff.WithConfigBytes([]byte("rules:\n  - name: bulk-delete\n    when: \"true\"\n    code: X\n    severity: LOW\n    summary: s\n")),
+			anydiff.WithDetector(&bulkDeleteDetector{}),
+		},
+	}
+	for name, opts := range cases {
+		t.Run(name, func(t *testing.T) {
+			opts = append([]anydiff.Option{anydiff.WithInputBytes([]byte(""))}, opts...)
+			if _, err := anydiff.Digest(context.Background(), anydiff.ModeRepo, opts...); err == nil {
+				t.Fatalf("expected validation error")
+			}
+		})
+	}
+}
+
+type namedDetector struct{ name string }
+
+func (n *namedDetector) Name() string                                          { return n.name }
+func (*namedDetector) Descriptors() []model.AnomalyDescriptor                  { return nil }
+func (*namedDetector) Detect(*detector.DetectContext) ([]model.Anomaly, error) { return nil, nil }

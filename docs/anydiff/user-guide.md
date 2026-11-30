@@ -237,7 +237,15 @@ git diff origin/main...HEAD | anydiff repo -c .anydiff.yaml --enable-hooks --fai
 
 ### Rules from Go (SDK)
 
-`pkg/anydiff` callers get the same behaviour as `.anydiff.yaml`. Rules can be loaded with `WithConfigFile` / `WithConfigBytes`, or built in code as `config.RuleConfig` values on a `*config.Config` passed to `WithConfig`. `WithConfig` runs `(*config.Config).Validate()` first, so code-built rules and hooks get the same normalization (adapter aliases, upper-cased codes, defaults for `type`, `on_error`, and `timeout`) and the same errors as YAML. The zero value of `Config.DisableBuiltinDetectors` keeps built-in detectors on, so a hand-built `Config` behaves like `config.Default()`. Exec rules still need `WithEnableConfigExecHooks(true)`.
+Rules come in three kinds. All three share one contract: they run in the `detect` stage, raise findings in your own terms, appear in the glossary as `rule:<name>`, and follow `anomalies.disabled`, `severity_overrides`, collapse protection, and `--filter`.
+
+| Kind | Declared in | Logic |
+| :--- | :--- | :--- |
+| `type: expr` | `.anydiff.yaml` or `config.RuleConfig` | Boolean `when` expression |
+| `type: exec` | `.anydiff.yaml` or `config.RuleConfig` | External command (needs `--enable-hooks` / `WithEnableConfigExecHooks(true)`) |
+| Go detector | `anydiff.WithDetector(d)` | Any `detector.Detector` implementation |
+
+**Config rules from Go.** Load YAML with `WithConfigFile` / `WithConfigBytes`, or build `config.RuleConfig` values on a `*config.Config` passed to `WithConfig`. `WithConfig` runs `(*config.Config).Validate()` first, so code-built rules and hooks get the same normalization (adapter aliases, upper-cased codes, defaults for `type`, `on_error`, and `timeout`) and the same errors as YAML. The zero value of `Config.DisableBuiltinDetectors` keeps built-in detectors on, so a hand-built `Config` behaves like `config.Default()`.
 
 ```go
 cfg := config.Default()
@@ -249,6 +257,45 @@ cfg.Rules = append(cfg.Rules, config.RuleConfig{
 })
 res, err := anydiff.Digest(ctx, anydiff.ModeKubernetes, anydiff.WithInputPath("k8s/"), anydiff.WithConfig(cfg))
 ```
+
+**Go detector rules.** For logic that does not fit an expression, implement `detector.Detector` (`pkg/detector`), the same interface the built-in detectors use, and register it with `anydiff.WithDetector`:
+
+```go
+type bulkDelete struct{}
+
+func (bulkDelete) Name() string { return "bulk-delete" }
+
+func (bulkDelete) Descriptors() []model.AnomalyDescriptor {
+	return []model.AnomalyDescriptor{{
+		Code: "TEAM_BULK_DELETE", Title: "Bulk Delete", DefaultSeverity: model.SeverityHigh,
+		Description: "The change deletes many resources at once.",
+	}}
+}
+
+func (bulkDelete) Detect(ctx *detector.DetectContext) ([]model.Anomaly, error) {
+	if ctx.Digest.Stats["delete"] < 20 {
+		return nil, nil
+	}
+	return []model.Anomaly{{
+		Code: "TEAM_BULK_DELETE", Severity: model.SeverityHigh, Address: "plan",
+		Summary: "Plan deletes 20 or more resources.", Recommendation: "Confirm with the owning team.",
+	}}, nil
+}
+
+res, err := anydiff.Digest(ctx, anydiff.ModeTerraform,
+	anydiff.WithInputPath("plan.json"),
+	anydiff.WithDetector(bulkDelete{}),
+)
+```
+
+A Go detector:
+
+* runs after the built-in detectors and the config `rules:`, in registration order. `ctx.Anomalies` holds every finding raised before it;
+* receives a copy of the run state (`Digest`, `Anomalies`, `Meta`, `Hook` context), so it can only add findings by returning them. Adapter-internal inputs (`AdapterData`) are not exposed;
+* has its anomalies validated and normalized like exec rule output (code upper-cased, severity and risk tier parsed). Descriptors without a `Source` are attributed to `rule:<Name()>`;
+* fails the run on an error or panic, with the rule name in the message;
+* must have a non-empty `Name()` that is unique across Go detectors and config rules;
+* runs for whatever mode `Digest` is called with, so register it only on the calls it applies to.
 
 ### Self-Describing Anomaly Glossary
 

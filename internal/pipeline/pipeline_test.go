@@ -10,11 +10,11 @@ import (
 	"testing"
 
 	"github.com/ardikabs/anydiff/internal/adapters/terraform"
-	"github.com/ardikabs/anydiff/internal/detector"
 	"github.com/ardikabs/anydiff/internal/pipeline"
 	"github.com/ardikabs/anydiff/internal/render"
 	"github.com/ardikabs/anydiff/internal/rule"
 	"github.com/ardikabs/anydiff/pkg/config"
+	"github.com/ardikabs/anydiff/pkg/detector"
 	"github.com/ardikabs/anydiff/pkg/hook"
 	"github.com/ardikabs/anydiff/pkg/model"
 	tfjson "github.com/hashicorp/terraform-json"

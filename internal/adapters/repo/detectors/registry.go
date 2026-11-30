@@ -1,7 +1,7 @@
 package detectors
 
 import (
-	"github.com/ardikabs/anydiff/internal/detector"
+	"github.com/ardikabs/anydiff/pkg/detector"
 	"github.com/ardikabs/anydiff/pkg/model"
 )
 
