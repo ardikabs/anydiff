@@ -134,7 +134,8 @@ Hooks cannot raise, remove, or rewrite anomalies. A `digest` patch in `post_clas
 #### `pre_classify` Patch Rules
 
 - **No synthetic additions:** Returning a brand-new `address` in `resources` (or `drift`/`outputs`/`checks`) does not insert a new item; adapters match returned entries against already-parsed addresses.
-- **Dropping items:** Add addresses to `drop_addresses` (for Terraform outputs, either `"output.<name>"` or `"<name>"` works) or omit them when returning a modified `resources`/`drift`/`outputs`/`checks` list.
+- **Dropping items:** Add addresses to `drop_addresses` (for Terraform outputs, either `"output.<name>"` or `"<name>"` works) or omit them when returning a modified `resources`/`drift`/`outputs`/`checks` list. Both ways are recorded in `metadata.dropped`. `drop_addresses` does not remove items from `data.resources`, so later hooks in the same stage still see them; the first hook to drop an address gets the credit.
+- **Rejected patches:** a patch with an invalid `risk_tier_overrides` value is rejected whole, so under `on_error: warn` or `ignore` none of its drops or overrides apply.
 - **Editing `before`/`after`:** Supported by `terraform` (`resources`, `drift`, `outputs`) and `kubernetes` (`resources` when `before`/`after` is a JSON object). `repo` ignores `before`/`after` edits and only applies file filtering and `risk_tier` overrides.
 - **Overriding `risk_tier`:** Either set `risk_tier_overrides: {"<address>": "STATEFUL"}` (highest precedence) or modify `risk_tier` on an item inside a returned `resources` list. Valid values: `STATEFUL`, `SECURITY`, `NETWORK`, `STANDARD`.
 
@@ -203,7 +204,7 @@ Empty `stdout` means no findings. Rule anomalies then go through `anomalies.disa
 
 ## 3. Shared `data.digest` Schema (`schema_version: "1"`)
 
-`dropped` (omitted when empty) lists, per hook in run order, the input addresses each `pre_classify` hook removed (through `drop_where` or `drop_addresses`); only addresses present in the input are counted, each once. Later digest patches cannot change it.
+`dropped` (omitted when empty) lists, per hook in run order, the input addresses each `pre_classify` hook removed, through `drop_where`, `drop_addresses`, or a rewritten `resources`/`drift`/`outputs`/`checks` list that leaves them out; only addresses present in the input are counted, each once, and outputs are listed as `output.<name>`. Later digest patches cannot change it.
 
 `tool` names what produced the input: `terraform` or `opentofu` (from the plan's `opentofu_version`) for `tf`, `kubernetes` for `k8s`, and `git` for `repo`. `tool_version` holds that tool's version when the input records it (Terraform/OpenTofu plans), and is empty for `k8s` and `repo`. The same two fields appear in the hook `context`.
 

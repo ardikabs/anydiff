@@ -34,10 +34,11 @@ func runDropWhere(t *testing.T, hc config.HookConfig, meta map[string]any) (drop
 	}
 	_, err = r.RunStage(context.Background(), StagePreClassify, HookContext{Filter: ""}, preClassifyFixture(), meta,
 		func(_ string, cur any, raw any) (any, error) {
-			m, _ := raw.(map[string]any)
-			for _, a := range m["drop_addresses"].([]any) {
-				dropped = append(dropped, a.(string))
+			var patch PreClassifyData
+			if _, err := DecodeData(raw, &patch); err != nil {
+				return nil, err
 			}
+			dropped = append(dropped, patch.DropAddresses...)
 			return cur, nil
 		})
 	return dropped, err
@@ -110,5 +111,27 @@ func TestRunStagePassesHookName(t *testing.T) {
 	}
 	if !reflect.DeepEqual(names, []string{"first"}) {
 		t.Fatalf("names = %v", names)
+	}
+}
+
+func TestDropWhereRejectsWrapperBreakout(t *testing.T) {
+	// Closes the wrapper early and appends a fake ["injected", true] pair.
+	_, err := runDropWhere(t, config.HookConfig{DropWhere: `false)]}) | concat([["injected", true]]) ?? map([], {[.address, (true`}, nil)
+	if err == nil || !strings.Contains(err.Error(), "single condition") {
+		t.Fatalf("expected breakout to be rejected, got %v", err)
+	}
+}
+
+func TestDropWhereAllowsTrailingComment(t *testing.T) {
+	got, err := runDropWhere(t, config.HookConfig{DropWhere: ".type == \"aws_db_instance\" // the noisy one"}, nil)
+	if err != nil || !reflect.DeepEqual(got, []string{"aws_db_instance.main"}) {
+		t.Fatalf("dropped = %v, err = %v", got, err)
+	}
+}
+
+func TestDropWhereNonBooleanMessage(t *testing.T) {
+	_, err := runDropWhere(t, config.HookConfig{Name: "bad", DropWhere: ".type"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "must evaluate to a boolean") {
+		t.Fatalf("expected boolean error, got %v", err)
 	}
 }

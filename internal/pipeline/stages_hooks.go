@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -37,7 +38,7 @@ func (PreClassifyHookStage) Run(ctx context.Context, s *State) error {
 	}
 
 	patchState := &preClassifyPatchState{data: initData}
-	drops := newDropRecorder(initData)
+	drops := newDropRecorder()
 	if _, err := s.Hooks.RunStage(
 		ctx,
 		hook.StagePreClassify,
@@ -45,10 +46,10 @@ func (PreClassifyHookStage) Run(ctx context.Context, s *State) error {
 		patchState.data,
 		s.Meta,
 		func(hookName string, _ any, rawResp any) (any, error) {
-			before := len(patchState.data.DropAddresses)
+			before := liveAddresses(patchState.data)
 			next, err := applyPreClassifyPatch(patchState, rawResp)
 			if err == nil {
-				drops.record(hookName, patchState.data.DropAddresses[before:])
+				drops.record(hookName, before, liveAddresses(patchState.data))
 			}
 			return next, err
 		},
@@ -56,7 +57,7 @@ func (PreClassifyHookStage) Run(ctx context.Context, s *State) error {
 		return err
 	}
 	if s.Digest != nil {
-		s.Digest.Metadata.Dropped = drops.groups()
+		s.Digest.Metadata.Dropped = drops.groups(liveAddresses(patchState.data))
 	}
 
 	if s.RiskOverrides == nil {
@@ -286,6 +287,17 @@ func applyPreClassifyPatch(state *preClassifyPatchState, rawResp any) (any, erro
 		return nil, fmt.Errorf("decode pre_classify payload: %w", err)
 	}
 
+	// Validate everything before touching state, so a rejected patch (for
+	// example under on_error: warn) leaves no partial drops or overrides behind.
+	tiers := make(map[string]model.RiskTier, len(patch.RiskTierOverrides))
+	for addr, tier := range patch.RiskTierOverrides {
+		parsed, okTier := model.ParseRiskTier(string(tier))
+		if !okTier {
+			return nil, fmt.Errorf("invalid risk_tier override %q for %q", tier, addr)
+		}
+		tiers[addr] = parsed
+	}
+
 	if _, hasDrop := rawMap["drop_addresses"]; hasDrop {
 		state.data.DropAddresses = append(state.data.DropAddresses, patch.DropAddresses...)
 	}
@@ -293,13 +305,7 @@ func applyPreClassifyPatch(state *preClassifyPatchState, rawResp any) (any, erro
 		if state.data.RiskTierOverrides == nil {
 			state.data.RiskTierOverrides = make(map[string]model.RiskTier)
 		}
-		for addr, tier := range patch.RiskTierOverrides {
-			parsed, okTier := model.ParseRiskTier(string(tier))
-			if !okTier {
-				return nil, fmt.Errorf("invalid risk_tier override %q for %q", tier, addr)
-			}
-			state.data.RiskTierOverrides[addr] = parsed
-		}
+		maps.Copy(state.data.RiskTierOverrides, tiers)
 	}
 	if _, hasRes := rawMap["resources"]; hasRes {
 		if patch.Resources == nil {
@@ -414,53 +420,85 @@ func mergeGlossaryEntries(dst, src map[string]model.AnomalyDescriptor) {
 	}
 }
 
-// dropRecorder attributes pre_classify drops to the hook that requested them,
-// keeping only addresses present in the stage input and counting each once.
-type dropRecorder struct {
-	known  map[string]bool
-	seen   map[string]bool
-	order  []string
-	byHook map[string][]string
-}
-
-func newDropRecorder(data hook.PreClassifyData) *dropRecorder {
-	known := make(map[string]bool)
+// liveAddresses returns the addresses still present in a pre_classify payload:
+// every resource, drift entry, output (as output.<name>), and check that is
+// neither dropped through drop_addresses nor left out of a rewritten collection.
+// Adapters keep only items from their original input, so this set can only
+// shrink across hooks, except when a later rewrite puts an item back.
+func liveAddresses(data hook.PreClassifyData) map[string]bool {
+	dropped := make(map[string]bool, len(data.DropAddresses))
+	for _, a := range data.DropAddresses {
+		dropped[a] = true
+	}
+	live := make(map[string]bool)
+	add := func(addr string, aliases ...string) {
+		if dropped[addr] {
+			return
+		}
+		for _, a := range aliases {
+			if dropped[a] {
+				return
+			}
+		}
+		live[addr] = true
+	}
 	for _, r := range data.Resources {
-		known[r.Address] = true
+		add(r.Address)
 	}
 	for _, r := range data.Drift {
-		known[r.Address] = true
+		add(r.Address)
 	}
 	for name := range data.Outputs {
-		known[name] = true
-		known["output."+name] = true
+		add("output."+name, name)
 	}
 	for _, c := range data.Checks {
-		known[c.Address] = true
+		add(c.Address)
 	}
-	return &dropRecorder{known: known, seen: make(map[string]bool), byHook: make(map[string][]string)}
+	return live
 }
 
-func (r *dropRecorder) record(hookName string, addrs []string) {
-	for _, a := range addrs {
-		if !r.known[a] || r.seen[a] {
+// dropRecorder attributes every address removed during pre_classify, whether
+// through drop_addresses or by rewriting a collection without it, to the hook
+// whose patch removed it.
+type dropRecorder struct {
+	removedBy map[string]string
+	order     []string
+}
+
+func newDropRecorder() *dropRecorder {
+	return &dropRecorder{removedBy: make(map[string]string)}
+}
+
+func (r *dropRecorder) record(hookName string, before, after map[string]bool) {
+	for addr := range before {
+		if after[addr] {
 			continue
 		}
-		r.seen[a] = true
-		if _, ok := r.byHook[hookName]; !ok {
+		if _, ok := r.removedBy[addr]; ok {
+			continue
+		}
+		r.removedBy[addr] = hookName
+		if !slices.Contains(r.order, hookName) {
 			r.order = append(r.order, hookName)
 		}
-		r.byHook[hookName] = append(r.byHook[hookName], a)
 	}
 }
 
-func (r *dropRecorder) groups() []model.DroppedByHook {
-	if len(r.order) == 0 {
-		return nil
+// groups returns the drops per hook in run order, leaving out any address a
+// later rewrite brought back (still present in final).
+func (r *dropRecorder) groups(final map[string]bool) []model.DroppedByHook {
+	byHook := make(map[string][]string)
+	for addr, name := range r.removedBy {
+		if !final[addr] {
+			byHook[name] = append(byHook[name], addr)
+		}
 	}
-	out := make([]model.DroppedByHook, 0, len(r.order))
+	var out []model.DroppedByHook
 	for _, name := range r.order {
-		addrs := r.byHook[name]
+		addrs := byHook[name]
+		if len(addrs) == 0 {
+			continue
+		}
 		sort.Strings(addrs)
 		out = append(out, model.DroppedByHook{Hook: name, Count: len(addrs), Addresses: addrs})
 	}

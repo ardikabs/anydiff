@@ -11,6 +11,8 @@ import (
 	"github.com/ardikabs/anydiff/pkg/config"
 
 	"github.com/expr-lang/expr"
+	"github.com/expr-lang/expr/ast"
+	"github.com/expr-lang/expr/parser"
 	"github.com/expr-lang/expr/vm"
 )
 
@@ -40,11 +42,23 @@ func CompileWhen(label, when string) (*vm.Program, error) {
 	return program, nil
 }
 
+// dropWhereItems is the list a drop_where condition is evaluated over.
+const dropWhereItems = "concat(data.resources ?? [], data.drift ?? [])"
+
 // compileDropWhere compiles a per-item drop_where condition into a program that
-// returns the addresses of every item in data.resources and data.drift for which
-// the condition holds. Inside the condition `.` is the item, and context, data,
-// and meta stay reachable.
+// returns one [address, condition] pair for every item in data.resources and
+// data.drift. Inside the condition `.` is the item, and context, data, and meta
+// stay reachable. The newline ends any trailing // comment in the condition,
+// and the shape check rejects a condition that closes the wrapper early.
 func compileDropWhere(label, cond string) (*vm.Program, error) {
+	wrapped := "map(" + dropWhereItems + ", {[.address, (" + cond + "\n)]})"
+	tree, err := parser.Parse(wrapped)
+	if err != nil {
+		return nil, fmt.Errorf("compile drop_where of %s (%q): %w", label, cond, err)
+	}
+	if !isDropWhereShape(tree.Node) {
+		return nil, fmt.Errorf("compile drop_where of %s (%q): drop_where must be a single condition", label, cond)
+	}
 	protoEnv := map[string]any{
 		"schema_version": "",
 		"stage":          "",
@@ -52,7 +66,6 @@ func compileDropWhere(label, cond string) (*vm.Program, error) {
 		"data":           map[string]any{},
 		"meta":           map[string]any{},
 	}
-	wrapped := "map(filter(concat(data.resources ?? [], data.drift ?? []), {(" + cond + ")}), .address)"
 	program, err := expr.Compile(wrapped, expr.Env(protoEnv), expr.AllowUndefinedVariables())
 	if err != nil {
 		return nil, fmt.Errorf("compile drop_where of %s (%q): %w", label, cond, err)
@@ -60,8 +73,39 @@ func compileDropWhere(label, cond string) (*vm.Program, error) {
 	return program, nil
 }
 
-// evalDropWhere returns the addresses matched by a program from compileDropWhere.
-func evalDropWhere(p *vm.Program, req *HookRequest) ([]any, error) {
+// isDropWhereShape reports whether node is still
+// map(<dropWhereItems>, {[.address, <condition>]}), i.e. the condition stayed
+// inside its slot.
+func isDropWhereShape(node ast.Node) bool {
+	m, ok := node.(*ast.BuiltinNode)
+	if !ok || m.Name != "map" || len(m.Arguments) != 2 {
+		return false
+	}
+	items, err := parser.Parse(dropWhereItems)
+	if err != nil || m.Arguments[0].String() != items.Node.String() {
+		return false
+	}
+	predicate, ok := m.Arguments[1].(*ast.PredicateNode)
+	if !ok {
+		return false
+	}
+	pair, ok := predicate.Node.(*ast.ArrayNode)
+	if !ok || len(pair.Nodes) != 2 {
+		return false
+	}
+	addr, ok := pair.Nodes[0].(*ast.MemberNode)
+	if !ok {
+		return false
+	}
+	_, isPointer := addr.Node.(*ast.PointerNode)
+	prop, isString := addr.Property.(*ast.StringNode)
+	return isPointer && isString && prop.Value == "address"
+}
+
+// evalDropWhere returns the addresses whose condition holds, from a program
+// built by compileDropWhere. A non-boolean condition is an error; items
+// without a string address are skipped.
+func evalDropWhere(p *vm.Program, req *HookRequest) ([]string, error) {
 	envMap, err := requestToExprEnv(req)
 	if err != nil {
 		return nil, fmt.Errorf("normalize env: %w", err)
@@ -70,9 +114,24 @@ func evalDropWhere(p *vm.Program, req *HookRequest) ([]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	addrs, ok := out.([]any)
+	pairs, ok := out.([]any)
 	if !ok {
-		return nil, fmt.Errorf("returned %T, expected a list of addresses", out)
+		return nil, fmt.Errorf("returned %T, expected a list", out)
+	}
+	var addrs []string
+	for _, raw := range pairs {
+		pair, ok := raw.([]any)
+		if !ok || len(pair) != 2 {
+			return nil, fmt.Errorf("unexpected item result %T", raw)
+		}
+		addr, _ := pair[0].(string)
+		matched, ok := pair[1].(bool)
+		if !ok {
+			return nil, fmt.Errorf("drop_where must evaluate to a boolean, got %T for %q", pair[1], addr)
+		}
+		if matched && addr != "" {
+			addrs = append(addrs, addr)
+		}
 	}
 	return addrs, nil
 }

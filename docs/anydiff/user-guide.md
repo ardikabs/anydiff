@@ -384,7 +384,7 @@ Every adapter uses the same item fields:
 | `.name` | Resource name | Object name | File name |
 | `.actions` | Plan actions | `create` / `update` / `delete` / `inspect` | Diff status |
 
-Drops are never silent. Every hook that drops something, of any type, is listed in `metadata.dropped` with the addresses it removed, and the reports show `Dropped 3 by hook drop-monitoring-updates` (table) or `- **Dropped by hooks:** …` (Markdown), so a reviewer can see what a PR's config hid.
+Drops are never silent. Every hook that removes something, of any type and whether through `drop_where`, `drop_addresses`, or a rewritten list, is listed in `metadata.dropped` with the addresses it removed, and the reports show `Dropped 3 by hook drop-monitoring-updates` (table) or `- **Dropped by hooks:** …` (Markdown), so a reviewer can see what a PR's config hid.
 
 **For more flexibility, use a `type: exec` hook.** `drop_where` only matches items against fields already in the payload. An `exec` hook (or a Go hook in the SDK) can decide from anything: an ownership file, a service catalog, a change ticket, or an API. It can return `drop_addresses`, `risk_tier_overrides`, and edited resources in `pre_classify`, set `excluded_from_heuristics` in `post_classify`, and patch the digest or output in later stages. Config-defined `exec` hooks run only with `--enable-hooks`, so keep them to trusted pipelines.
 

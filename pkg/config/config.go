@@ -572,6 +572,9 @@ func validateHookEntry(stage string, idx int, e rawHookEntry) (HookConfig, error
 		if strings.TrimSpace(e.DropWhere) != "" && stage != "pre_classify" {
 			return HookConfig{}, fmt.Errorf("hooks.%s[%d] (%s): drop_where is only supported on pre_classify hooks", stage, idx, name)
 		}
+		if strings.TrimSpace(e.DropWhere) != "" && strings.EqualFold(strings.TrimSpace(e.Action), "abort") {
+			return HookConfig{}, fmt.Errorf("hooks.%s[%d] (%s): drop_where cannot be combined with action: abort (an aborted run applies no drops)", stage, idx, name)
+		}
 		if strings.TrimSpace(e.When) == "" && strings.TrimSpace(e.DropWhere) == "" {
 			return HookConfig{}, fmt.Errorf("hooks.%s[%d] (%s): expr hook requires a non-empty 'when' or 'drop_where' expression", stage, idx, name)
 		}

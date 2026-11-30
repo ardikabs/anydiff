@@ -50,6 +50,14 @@ hooks:
       command: ["true"]
       drop_where: 'true'
 `, "exec hook cannot specify 'drop_where'"},
+		"abort with drop_where": {`
+hooks:
+  pre_classify:
+    - name: a
+      type: expr
+      action: abort
+      drop_where: 'true'
+`, "drop_where cannot be combined with action: abort"},
 		"expr without when or drop_where": {`
 hooks:
   pre_classify:

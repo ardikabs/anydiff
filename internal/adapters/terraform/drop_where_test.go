@@ -97,3 +97,40 @@ func TestNoDropsLeavesMetadataEmpty(t *testing.T) {
 		t.Fatalf("expected dropped omitted from JSON: %s", out)
 	}
 }
+
+func TestFailedPatchUnderWarnDropsNothing(t *testing.T) {
+	r := hook.NewRunner(nil)
+	r.Register(hook.StagePreClassify, "bad", "warn", func(context.Context, *hook.HookRequest) (*hook.HookResponse, error) {
+		return &hook.HookResponse{Data: map[string]any{
+			"drop_addresses":      []string{"module.legacy.aws_s3_bucket.archive"},
+			"risk_tier_overrides": map[string]any{"x": "BOGUS"},
+		}}, nil
+	})
+	d := digestWithHooks(t, r)
+	changes, _ := json.Marshal(d.Changes)
+	if !strings.Contains(string(changes), `"module.legacy.aws_s3_bucket.archive"`) {
+		t.Fatal("a failed patch must not drop anything")
+	}
+	if d.Metadata.Dropped != nil {
+		t.Fatalf("expected nothing recorded, got %+v", d.Metadata.Dropped)
+	}
+}
+
+func TestRewriteRemovalIsRecorded(t *testing.T) {
+	r := hook.NewRunner(nil)
+	r.Register(hook.StagePreClassify, "rewrite", "fail", func(_ context.Context, req *hook.HookRequest) (*hook.HookResponse, error) {
+		data := req.Data.(hook.PreClassifyData)
+		kept := []hook.RedactedResourceView{}
+		for _, res := range data.Resources {
+			if res.Address != "module.legacy.aws_s3_bucket.archive" {
+				kept = append(kept, res)
+			}
+		}
+		return &hook.HookResponse{Data: map[string]any{"resources": kept}}, nil
+	})
+	d := digestWithHooks(t, r)
+	want := []model.DroppedByHook{{Hook: "rewrite", Count: 1, Addresses: []string{"module.legacy.aws_s3_bucket.archive"}}}
+	if !reflect.DeepEqual(d.Metadata.Dropped, want) {
+		t.Fatalf("dropped = %+v, want %+v", d.Metadata.Dropped, want)
+	}
+}
