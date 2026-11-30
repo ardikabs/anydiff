@@ -1,21 +1,21 @@
 # Hook & Data Schema Reference
 
-This document is the authoritative schema reference for every `data` payload passed to pipeline hooks (`type: expr` and `type: exec`), what each stage accepts back in `HookResponse.data`, and the exact adapter-specific fields inside `data.digest.changes` and `data.digest.stats` for `terraform`, `kubernetes`, and `repo`.
+This document is the authoritative schema reference for every `data` payload passed to pipeline hooks and `rules:` (`type: expr` and `type: exec`), what each hook stage accepts back in `HookResponse.data`, what exec rules return, and the exact adapter-specific fields inside `data.digest.changes` and `data.digest.stats` for `terraform`, `kubernetes`, and `repo`.
 
-For `.anydiff.yaml` configuration fields (`set_meta`, `emit_anomaly`, `command`, `timeout`, `env`, `on_error`, `thresholds`, `risk_tiers`), see [Configuration & CLI Reference](references.md).
+For `.anydiff.yaml` configuration fields (`rules`, `set_meta`, `command`, `timeout`, `env`, `on_error`, `thresholds`, `risk_tiers`), see [Configuration & CLI Reference](references.md).
 
 ---
 
 ## 1. Hook Envelope (`schema_version: "1"`)
 
-Every hook at every stage receives a `HookRequest` object.
+Every hook at every stage, and every rule in the `detect` stage, receives a `HookRequest` object.
 
 ### `HookRequest` (Input to Hooks)
 
 ```json
 {
   "schema_version": "1",
-  "stage": "pre_analyze",
+  "stage": "post_classify",
   "context": {
     "adapter": "terraform",
     "input_hash": "sha256:...",
@@ -35,7 +35,8 @@ Every hook at every stage receives a `HookRequest` object.
 
 - `context.adapter` is always canonicalized to `"terraform"`, `"kubernetes"`, or `"repo"`.
 - `context.redacted` is always `true` because secret redaction always runs before the first hook stage (`pre_classify`).
-- `meta` is a shallow-cloned `map[string]any` forwarded across hooks and stages.
+- `meta` is a shallow-cloned `map[string]any` forwarded across hooks and stages (read-only for rules).
+- `stage` is one of `pre_classify`, `post_classify`, `pre_render`, `post_render`, or `detect` (rules only).
 
 ### `HookResponse` (Output from Hooks)
 
@@ -43,8 +44,6 @@ Every hook at every stage receives a `HookRequest` object.
 {
   "action": "continue",
   "message": "",
-  "anomalies": [],
-  "glossary": {},
   "data": null,
   "meta": {}
 }
@@ -54,8 +53,6 @@ Every hook at every stage receives a `HookRequest` object.
 | :--- | :--- | :--- |
 | `action` | `string` | `"continue"` (default when empty) or `"abort"` (immediately stops the pipeline with exit code `1`; `data` is not applied). |
 | `message` | `string` | Optional message included in the abort error when `action: "abort"`. |
-| `anomalies` | `Anomaly[]` | Normalized and appended to `Digest.Anomalies`. `code` and `severity` are required. |
-| `glossary` | `map[string]AnomalyDescriptor` | Merged into the run's glossary catalog (`source` defaults to `"hook:<name>"`). |
 | `data` | `object \| null` | Stage-specific partial patch. Ignored when omitted or `null`. See Section 2. |
 | `meta` | `map[string]any` | Merged key-by-key into shared pipeline `meta` for downstream hooks and stages. |
 
@@ -65,11 +62,10 @@ Every hook at every stage receives a `HookRequest` object.
 | :--- | :--- | :--- |
 | Reads `schema_version`, `stage`, `context`, `data`, `meta` | Yes (via JSON-normalized expr env) | Yes (JSON on `stdin`) |
 | Can emit `action` (`continue` / `abort`) & `message` | Yes (`action:`, `message:`) | Yes (`action`, `message`) |
-| Can emit `anomalies` & `glossary` | Yes (static single anomaly via `emit_anomaly:`) | Yes (dynamic `anomalies[]` and `glossary{}`) |
 | Can emit `meta` | Yes (static `set_meta:`) | Yes (dynamic `meta{}`) |
 | Can emit `response.data` | **No** (`expr` hooks never construct `response.data`) | **Yes** (stage-specific partial patch in `data{}`) |
 
-> **Important note on `emit_anomaly.address` in `type: expr`:** Because `type: expr` evaluates a boolean `when:` expression and emits a static anomaly definition, values like `address: plan.forgets` or `address: module.fresh` in [`rules/terraform.yaml`](../../rules/terraform.yaml) are static display labels, **not** data field paths. If you need per-resource dynamic `address` or `evidence` fields, use a `type: exec` hook.
+Hooks cannot raise anomalies. Findings come only from built-in detectors and `rules:` (Section 2.3).
 
 ### How `HookResponse.data` Propagates
 
@@ -84,11 +80,9 @@ Every hook at every stage receives a `HookRequest` object.
 | Stage | Input `data` Fields | Mutable in `HookResponse.data` | Merge / Replace Semantics |
 | :--- | :--- | :--- | :--- |
 | **`pre_classify`** | `resources`, `drift`, `outputs`, `checks`, `prior_modules`, `drop_addresses`, `risk_tier_overrides`, `extra` | `drop_addresses`, `risk_tier_overrides`, `resources`, `drift`, `outputs`, `checks`, `prior_modules` (`extra` is not patched) | `drop_addresses` appends; `risk_tier_overrides` merges by address; `resources`/`drift`/`outputs`/`checks`/`prior_modules` replace the working list/map when present. |
-| **`post_classify`** | `digest` | `digest` | Non-null `digest` replaces `State.Digest`. |
-| **`pre_analyze`** | `digest`, `excluded_from_heuristics` | `digest`, `excluded_from_heuristics` | Non-null `digest` replaces `State.Digest`; `excluded_from_heuristics` appends and excludes those addresses from built-in heuristic detectors. |
-| **`post_analyze`** | `digest` | `digest` | Non-null `digest` replaces `State.Digest`, then re-applies anomaly policy, rebuilds triggered `anomaly_glossary`, and re-sorts. |
+| **`post_classify`** | `digest`, `excluded_from_heuristics` | `digest`, `excluded_from_heuristics` | Non-null `digest` replaces `State.Digest`; `excluded_from_heuristics` appends and excludes those addresses from built-in heuristic detectors. |
 | **`pre_render`** | `digest`, `format`, `max_output_bytes` | `digest`, `format`, `max_output_bytes` | Non-null `digest` replaces `State.Digest` (triggers policy/glossary/sort refresh); `format` must be `"json"` or `"markdown"`; `max_output_bytes >= 0` overrides byte cap (`0` = unlimited). |
-| **`post_render`** | `output`, `format`, `truncated`, `exit_code` | `output` only (`format`, `truncated`, `exit_code` are read-only) | Presence of `"output"` replaces the final bytes written to `stdout`. `exit_code` only updates if the hook emits `anomalies` breaching `--fail-on`. |
+| **`post_render`** | `output`, `format`, `truncated`, `exit_code` | `output` only (`format`, `truncated`, `exit_code` are read-only) | Presence of `"output"` replaces the final bytes written to `stdout`. |
 
 ### 2.1 `pre_classify` Payload Details
 
@@ -143,13 +137,10 @@ Every hook at every stage receives a `HookRequest` object.
 - **Editing `before`/`after`:** Supported by `terraform` (`resources`, `drift`, `outputs`) and `kubernetes` (`resources` when `before`/`after` is a JSON object). `repo` ignores `before`/`after` edits and only applies file filtering and `risk_tier` overrides.
 - **Overriding `risk_tier`:** Either set `risk_tier_overrides: {"<address>": "STATEFUL"}` (highest precedence) or modify `risk_tier` on an item inside a returned `resources` list. Valid values: `STATEFUL`, `SECURITY`, `NETWORK`, `STANDARD`.
 
-### 2.2 `post_classify`, `pre_analyze`, `post_analyze`, `pre_render`, `post_render` Payloads
+### 2.2 `post_classify`, `pre_render`, `post_render` Payloads
 
 ```json
-// post_classify & post_analyze
-{ "digest": { /* Digest (Section 3) */ } }
-
-// pre_analyze
+// post_classify
 {
   "digest": { /* Digest (Section 3) */ },
   "excluded_from_heuristics": []
@@ -171,11 +162,46 @@ Every hook at every stage receives a `HookRequest` object.
 }
 ```
 
+### 2.3 `detect` Stage (Rules) Payload
+
+Every rule under `rules:` receives a `HookRequest` with `stage: "detect"` and this `data`:
+
+```json
+{
+  "digest": { /* Digest (Section 3), classified, not collapsed or filtered */ },
+  "anomalies": [ /* Anomaly[] raised so far */ ]
+}
+```
+
+- `data.digest` is the classified digest **before** collapsing and `--filter`, so every resource and file is listed individually.
+- `data.anomalies` holds anomalies raised by the built-in detectors and by earlier rules in declaration order. It is always a list (`[]` when empty).
+- `type: expr` rules read this through `when:`. `type: exec` rules get the full request as JSON on `stdin`.
+
+#### Exec Rule Response (`stdout`)
+
+```json
+{
+  "anomalies": [
+    { "code": "ENV_FILE_COMMITTED", "severity": "CRITICAL", "address": "config/.env", "summary": "..." }
+  ],
+  "glossary": {
+    "ENV_FILE_COMMITTED": { "title": "...", "description": "..." }
+  }
+}
+```
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `anomalies` | `Anomaly[]` | Findings to record. Empty `code`, `severity`, `summary`, `recommendation`, `risk_tier`, or `address` fall back to the rule's configured value. After that, `code` and `severity` are required. |
+| `glossary` | `map[string]AnomalyDescriptor` | Optional extra glossary entries. `source` defaults to `"rule:<name>"`. |
+
+Empty `stdout` means no findings. Rule anomalies then go through `anomalies.disabled`, `severity_overrides`, collapse protection, and `--filter` like built-in anomalies.
+
 ---
 
 ## 3. Shared `data.digest` Schema (`schema_version: "1"`)
 
-In `post_classify`, `pre_analyze`, `post_analyze`, and `pre_render`, `data.digest` has the exact same JSON shape as `anydiff <tf|k8s|repo> --format json`.
+In `post_classify`, `detect` (rules), and `pre_render`, `data.digest` has the exact same JSON shape as `anydiff <tf|k8s|repo> --format json`.
 
 ```json
 {
@@ -554,17 +580,26 @@ Dump the exact `HookRequest` JSON your hook will receive at any stage without wr
 # Terraform pre_classify payload
 anydiff tf -i plan.json --hook 'pre_classify=sh -c "cat > /tmp/tf-pre-classify.json"' >/dev/null
 
-# Kubernetes pre_analyze payload
-anydiff k8s --base old.yaml -i new.yaml --hook 'pre_analyze=sh -c "cat > /tmp/k8s-pre-analyze.json"' >/dev/null
+# Kubernetes post_classify payload
+anydiff k8s --base old.yaml -i new.yaml --hook 'post_classify=sh -c "cat > /tmp/k8s-post-classify.json"' >/dev/null
 
-# Repo post_analyze payload
-git diff origin/main...HEAD | anydiff repo --hook 'post_analyze=sh -c "cat > /tmp/repo-post-analyze.json"' >/dev/null
+# Repo pre_render payload
+git diff origin/main...HEAD | anydiff repo --hook 'pre_render=sh -c "cat > /tmp/repo-pre-render.json"' >/dev/null
 ```
 
-### Writing Safe `type: expr` Rules
+To see the `detect` payload a rule receives, add an exec rule that writes `stdin` to a file and prints nothing, then run with `--enable-hooks`:
 
-- **Guard `omitempty` fields with `??`:** Fields like `diff`, `changed_keys`, `key_attributes`, `namespace`, `binary`, or `old_path` may be omitted in JSON (evaluating to `nil` in `expr`). Always coalesce: `(.binary ?? false)`, `(.changed_keys ?? [])`, `(.namespace ?? "")`, `(data.digest.stats.delete ?? 0)`.
+```yaml
+rules:
+  - name: dump-detect-payload
+    type: exec
+    command: ["sh", "-c", "cat > /tmp/detect.json"]
+```
+
+### Writing Safe `type: expr` Rules and Hooks
+
+- **Guard `omitempty` and `null` fields with `??` or `?.`:** Reading a field off a `null` parent is an evaluation error. Fields like `diff`, `changed_keys`, `key_attributes`, `namespace`, `binary`, or `old_path` may be omitted in JSON (evaluating to `nil` in `expr`). Always coalesce: `(.binary ?? false)`, `(.changed_keys ?? [])`, `(.namespace ?? "")`, `(.key_attributes ?? {}).replicas`, `data.digest.changes?.updated`, `(data.digest.stats.delete ?? 0)`.
 - **Remember when collapsing runs:**
-  - `pre_analyze` sees **every individual resource/file** before collapsing and `--filter`.
-  - `post_analyze` and `pre_render` see **collapsed** entries (`collapsed: true`, where `address` may be absent on Terraform/Kubernetes entries) and `--filter` already applied.
+  - `post_classify` hooks and `rules:` see **every individual resource/file** before collapsing and `--filter`.
+  - `pre_render` sees **collapsed** entries (`collapsed: true`, where `address` may be absent on Terraform/Kubernetes entries) and `--filter` already applied.
 - **Check exact `stats` key names:** Notice Terraform and Kubernetes use singular action keys (`create`, `update`, `delete`), while `repo` uses `files_added`, `files_modified`, `files_deleted`, `files_changed`.

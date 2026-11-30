@@ -145,21 +145,24 @@ anydiff tf -i plan.json --filter module.network.aws_subnet --verbose-diffs
 
 ---
 
-## Custom Rules (`rules/`) & 6-Stage Pipeline Hooks
+## Custom Rules (`rules:`) & Pipeline Hooks
 
-Extend `anydiff` without writing or recompiling Go across 6 strictly post-redaction hook stages (`pre_classify`, `post_classify`, `pre_analyze`, `post_analyze`, `pre_render`, `post_render`):
+Extend `anydiff` without writing or recompiling Go. Everything runs strictly after secret redaction:
 
 ```text
 Parse ─▶ Secret Redaction ─▶ [pre_classify] ─▶ Classify ─▶ [post_classify]
-                          ─▶ [pre_analyze]  ─▶ Detect   ─▶ [post_analyze]
+                          ─▶ Detect (built-in detectors, then rules:) ─▶ Finalize
                           ─▶ [pre_render]   ─▶ Render   ─▶ [post_render]
 ```
 
-- **Sandboxed inline rules (`type: expr`):** Evaluated in-process via [`expr-lang/expr`](https://expr-lang.org). Safe to run on untrusted PRs without `--enable-hooks`. Ready-to-use custom packs live in [`rules/`](rules/):
-  - [`rules/terraform.yaml`](rules/terraform.yaml) — unpinned Git modules, forgotten stateful/security resources, `0.0.0.0/0` SG ingress, bulk deletion guard
-  - [`rules/kubernetes.yaml`](rules/kubernetes.yaml) — single-replica prod workloads, Secret rotation alerts, CRD mutations, cluster-wide RBAC, large deletion blast radius
-  - [`rules/repo.yaml`](rules/repo.yaml) — added binaries, `.anydiff.yaml` modifications, deleted SQL migrations, bundled major upgrades, large PRs
-- **External script hooks (`type: exec`):** Write hooks in Python, Bash, `jq`, Node, or any executable using a uniform JSON `stdin` → `stdout` contract. Config-defined `exec` hooks require explicit `--enable-hooks` opt-in; ad-hoc `--hook <stage>=<command>` flags run directly.
+- **Rules (`rules:`)** raise findings in your team's own terms: code, severity, title, summary, and recommendation. They run in the detect stage after the 26 built-in detectors (set `builtin_detectors: false` to run only your rules), see the uncollapsed digest plus the anomalies raised so far, and go through the same `anomalies.disabled` / `severity_overrides` policy.
+  - **`type: expr`** rules are evaluated in-process via [`expr-lang/expr`](https://expr-lang.org) and are safe to run on untrusted PRs without `--enable-hooks`.
+  - **`type: exec`** rules run any executable over a JSON `stdin` → `stdout` contract and need `--enable-hooks`.
+  - Ready-to-use packs live in [`rules/`](rules/):
+    - [`rules/terraform.yaml`](rules/terraform.yaml) — unpinned Git modules, forgotten stateful/security resources, `0.0.0.0/0` SG ingress, bulk deletion guard
+    - [`rules/kubernetes.yaml`](rules/kubernetes.yaml) — single-replica prod workloads, Secret rotation alerts, CRD mutations, cluster-wide RBAC, large deletion blast radius
+    - [`rules/repo.yaml`](rules/repo.yaml) — added binaries, `.anydiff.yaml` modifications, deleted SQL migrations, bundled major upgrades, large PRs
+- **Hooks (`hooks:`)** transform data and integrate with other systems at 4 stages (`pre_classify`, `post_classify`, `pre_render`, `post_render`). They can patch data, set shared `meta`, or `abort`, but cannot raise anomalies. Config-defined `exec` hooks require `--enable-hooks`; ad-hoc `--hook <stage>=<command>` flags run directly.
 
 ```bash
 # Run with a curated custom rule pack
@@ -188,15 +191,15 @@ All flags below are shared across `anydiff tf`, `anydiff k8s`, and `anydiff repo
 | `--max-output-bytes` | `0` | Global output byte cap (`0` = unlimited); always preserves metadata, stats, anomalies, and glossary. |
 | `--verbose-diffs` | `false` | Include full before/after diffs for `STANDARD` updates and formatting-only diffs. |
 | `--fail-on` | `""` | Exit with code `2` if any anomaly meets or exceeds `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`. |
-| `--enable-hooks` | `false` | Opt-in gate required to execute `type: exec` hooks declared in `.anydiff.yaml`. |
+| `--enable-hooks` | `false` | Opt-in gate required to execute `type: exec` hooks and rules declared in `.anydiff.yaml`. |
 | `--hook` | `""` | Repeatable ad-hoc trusted `exec` hook in `<stage>=<command>` form. |
 
 ### Streams & Exit Codes
 
 - **`stdout`:** Exclusively contains the rendered JSON or Markdown digest.
-- **`stderr`:** Exclusively contains warnings, hook stderr, and errors.
+- **`stderr`:** Exclusively contains warnings, hook and rule stderr, and errors.
 - **`0`:** Success (without `--fail-on`, `anydiff` always exits `0` on valid input even when anomalies are present).
-- **`1`:** Runtime, parsing, flag, config, or hook error / `abort`.
+- **`1`:** Runtime, parsing, flag, config, hook, or rule error / `abort`.
 - **`2`:** Analysis succeeded (`stdout` populated) and at least one anomaly met or exceeded `--fail-on`.
 
 ---
@@ -213,9 +216,9 @@ make lint         # golangci-lint (installed locally to bin/)
 ## Documentation
 
 - [Getting Started](docs/anydiff/getting-started.md) — 5-minute onboarding: build, run your first `tf`/`k8s`/`repo` digest (including bundled testdata), drill down, and add CI gates.
-- [User Guide](docs/anydiff/user-guide.md) — Subcommand workflows, `.anydiff.yaml`, hooks cookbook, GitHub Actions & GitLab CI GitOps recipes, and glossary of terms.
-- [Configuration & CLI Reference](docs/anydiff/references.md) — Complete `.anydiff.yaml` schema, built-in defaults, `type: expr` (`when`, `emit_anomaly`, `set_meta`, `action`) & `type: exec` (`command`, `timeout`, `env`) fields, and CLI flags.
-- [Anomaly Codes & Rule Catalog](docs/anydiff/anomaly-codes.md) — Complete reference of all 26 built-in anomaly codes and curated custom `type: expr` rules.
-- [Hook & Data Schema Reference](docs/anydiff/hook-data-reference.md) — Exact JSON schemas for every hook stage (`pre_classify` through `post_render`), `HookResponse.data` patch semantics, and per-adapter `changes` / `stats` fields.
+- [User Guide](docs/anydiff/user-guide.md) — Subcommand workflows, `.anydiff.yaml`, writing rules, hooks, GitHub Actions & GitLab CI GitOps recipes, and glossary of terms.
+- [Configuration & CLI Reference](docs/anydiff/references.md) — Complete `.anydiff.yaml` schema, built-in defaults, `rules:` fields, `type: expr` (`when`, `set_meta`, `action`) & `type: exec` (`command`, `timeout`, `env`) hook fields, and CLI flags.
+- [Anomaly Codes & Rule Catalog](docs/anydiff/anomaly-codes.md) — Complete reference of all 26 built-in anomaly codes and curated custom rules.
+- [Hook & Data Schema Reference](docs/anydiff/hook-data-reference.md) — Exact JSON schemas for every hook stage (`pre_classify` through `post_render`) and for rules (`detect`), `HookResponse.data` patch semantics, and per-adapter `changes` / `stats` fields.
 - [Custom Rule Packs](rules/README.md) — Drop-in `.yaml` rule packs for Terraform, Kubernetes, and Git diffs.
-- [Developer Guide](docs/anydiff/developer-guide.md) — Multi-adapter architecture, `internal/pipeline` stages, `Detector` interface, hook JSON schemas, and adding new adapters.
+- [Developer Guide](docs/anydiff/developer-guide.md) — Multi-adapter architecture, `internal/pipeline` stages, `Detector` interface, rule detectors, hook JSON schemas, and adding new adapters.
