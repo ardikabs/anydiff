@@ -50,8 +50,6 @@ where a rule belongs.
 - Keeping two ways to raise a finding. After this change the only places a
   finding can come from are rules and built-in detectors.
 - (Dropped by user: no migration errors for old config; alpha, break freely.)
-  `hooks.post_analyze`, or `emit_anomaly` must fail loudly, with a message that
-  points to `rules:`.
 
 ## Constraints
 
@@ -144,11 +142,8 @@ rules:
 - `excluded_from_heuristics` used to be a `pre_analyze` output. It moves to the
   `post_classify` response, the last hook point before detection. The field and
   its behaviour stay the same (it feeds `State.PreExcluded`).
-- These now fail at config load with a clear error:
-  - `hooks.pre_analyze`, `hooks.post_analyze`
-  - `emit_anomaly` on any hook
-  - an exec hook response that contains `anomalies` (this one fails at
-    runtime, and the existing `on_error` policy decides what happens)
+- No migration errors: removed stages are simply unknown stages; removed
+  fields are simply gone (user ruling: alpha, break freely).
 
 ### Adapter cleanup (terraform, kubernetes, repo)
 
