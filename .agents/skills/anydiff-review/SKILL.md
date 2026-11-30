@@ -22,7 +22,7 @@ Review infrastructure, Kubernetes, or repository changes using `anydiff` (`schem
      anydiff k8s --base old.yaml -i new.yaml -f json --max-output-bytes 24000
      git diff origin/main...HEAD | anydiff repo -f json --max-output-bytes 24000
      ```
-     Exit codes: `0` = success (even with anomalies if `--fail-on` is unset), `1` = runtime/parse/hook error (stop and report), `2` = breached `--fail-on`.
+     Exit codes: `0` = success (even with anomalies if `--fail-on` is unset), `1` = runtime/parse/hook/rule error (stop and report), `2` = breached `--fail-on`.
      If `metadata.truncated == true` and raw input is available, drill down via `anydiff <adapter> ... --filter <prefix> --verbose-diffs` before reading source files; if reviewing a standalone digest file only, note the truncation clearly in the review.
 2. **Gate source inspection on Escalation Triggers.** Only inspect the targeted module, manifest, or file if:
    - Any anomaly in `anomalies[]` has severity `CRITICAL` or `HIGH`.
@@ -36,7 +36,7 @@ Review infrastructure, Kubernetes, or repository changes using `anydiff` (`schem
    - **Single digest:** If `has_changes == false` and `anomalies[]` is empty, return **`LGTM`**.
    - **Multiple digests in one PR/MR** (e.g. multiple Terraform directories, clusters, or mixed `tf`/`k8s`/`repo` files): Scan every digest's highest anomaly severity and `STATEFUL`/`SECURITY`/`NETWORK` risk first. **Focus deep analysis strictly on the blocking/highest-severity files** (`CRITICAL`, then `HIGH`). If `CRITICAL` or `HIGH` findings exist, summarize clean (`LGTM`) and `LOW`/`MEDIUM` files in one compact rollup line/table and do **not** expand or escalate them; expand `MEDIUM`/`LOW` files only when no `CRITICAL`/`HIGH` issues exist across the PR.
 2. **Follow `anomaly_glossary` (`### Anomaly Glossary` in Markdown) as your primary anomaly guide:**
-   - `anydiff` dynamically emits definitions for every triggered code—both built-in detectors and custom `type: expr`/`type: exec` hooks—in `anomaly_glossary`.
+   - `anydiff` dynamically emits definitions for every triggered code—both built-in detectors (`source: "builtin"`) and custom `rules:` entries (`source: "rule:<name>"`)—in `anomaly_glossary`.
    - Walk `anomalies[]` in severity order (`CRITICAL` -> `HIGH` -> `MEDIUM` -> `LOW`), citing `code`, `severity`, `address`, `risk_tier`, `evidence`, and grounding the explanation and remediation in `anomaly_glossary[code]` (`title`, `description`, `recommendation`, `source`) plus the anomaly's `summary` and `recommendation`.
 3. **Load the matching adapter change-audit guide** in `references/` only for the file(s) under deep review:
    - `terraform` -> `references/terraform.md`

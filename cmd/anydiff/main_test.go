@@ -327,28 +327,31 @@ func TestCLIMarkdownFilterAndMaxOutputBytes(t *testing.T) {
 	}
 }
 
-func TestCLIHooksExprExecGateAndAllSixStagesEndToEnd(t *testing.T) {
+func TestCLIRulesAndHooksExecGateEndToEnd(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), ".anydiff.yaml")
 	cfgYAML := `
+rules:
+  - name: unpinned-git-expr
+    adapter: tf
+    type: expr
+    when: 'any(data.digest.changes.creations.fresh_modules, {.source startsWith "git::" && !(.source contains "?ref=")})'
+    code: UNPINNED_MODULE_SOURCE
+    severity: CRITICAL
+    title: "Unpinned Git Module Source"
+    description: "Module source uses git:: without an immutable ?ref= tag or SHA."
+    summary: "Git module source missing ?ref="
+  - name: k8s-ignored-rule
+    adapter: k8s
+    type: exec
+    command: ["sh", "-c", "exit 99"]
+  - name: config-exec-rule
+    type: exec
+    command: ["sh", "-c", "cat >/dev/null && printf '{\"anomalies\":[{\"code\":\"EXEC_CFG_RULE\",\"severity\":\"HIGH\",\"address\":\"module.a\",\"summary\":\"from cfg exec\"}]}'"]
 hooks:
-  post_analyze:
-    - name: unpinned-git-expr
-      adapter: tf
-      type: expr
-      when: 'any(data.digest.changes.creations.fresh_modules, {.source startsWith "git::" && !(.source contains "?ref=")})'
-      emit_anomaly:
-        code: UNPINNED_MODULE_SOURCE
-        severity: CRITICAL
-        title: "Unpinned Git Module Source"
-        description: "Module source uses git:: without an immutable ?ref= tag or SHA."
-        summary: "Git module source missing ?ref="
-    - name: k8s-ignored-hook
-      adapter: k8s
-      type: exec
-      command: ["sh", "-c", "exit 99"]
+  post_classify:
     - name: config-exec-hook
       type: exec
-      command: ["sh", "-c", "cat >/dev/null && printf '{\"action\":\"continue\",\"anomalies\":[{\"code\":\"EXEC_CFG_HOOK\",\"severity\":\"HIGH\",\"address\":\"module.a\",\"summary\":\"from cfg exec\"}]}'"]
+      command: ["sh", "-c", "cat >/dev/null"]
 `
 	if err := os.WriteFile(cfgPath, []byte(cfgYAML), 0o600); err != nil {
 		t.Fatal(err)
@@ -376,58 +379,59 @@ hooks:
 		]
 	}`
 
-	// 1. Without --enable-hooks: config expr hook executes (triggers CRITICAL -> exit 2),
-	//    while config exec hook is skipped with warning on stderr.
+	// 1. Without --enable-hooks: config expr rule executes (triggers CRITICAL -> exit 2),
+	//    while config exec rule and exec hook are skipped with warnings on stderr.
 	var stdout, stderr bytes.Buffer
 	code := run([]string{"tf", "-c", cfgPath, "--fail-on", "CRITICAL"}, strings.NewReader(planJSON), &stdout, &stderr)
 	if code != 2 {
 		t.Fatalf("expected exit 2 from expr CRITICAL anomaly, got %d stderr=%s", code, stderr.String())
 	}
-	if !strings.Contains(stderr.String(), "skipping config exec hook") {
-		t.Fatalf("expected stderr warning for skipped config exec hook, got %q", stderr.String())
+	if !strings.Contains(stderr.String(), `skipping config exec rule "config-exec-rule"`) ||
+		!strings.Contains(stderr.String(), `skipping config exec hook "config-exec-hook"`) {
+		t.Fatalf("expected stderr warnings for skipped config exec rule and hook, got %q", stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "UNPINNED_MODULE_SOURCE") || strings.Contains(stdout.String(), "EXEC_CFG_HOOK") {
-		t.Fatalf("unexpected stdout with disabled config exec hook: %s", stdout.String())
+	if !strings.Contains(stdout.String(), "UNPINNED_MODULE_SOURCE") || strings.Contains(stdout.String(), "EXEC_CFG_RULE") {
+		t.Fatalf("unexpected stdout with disabled config exec rule: %s", stdout.String())
 	}
 	if !strings.Contains(stdout.String(), `"anomaly_glossary"`) || !strings.Contains(stdout.String(), `"Unpinned Git Module Source"`) {
-		t.Fatalf("expected expr emit_anomaly title/description in anomaly_glossary: %s", stdout.String())
+		t.Fatalf("expected expr rule title/description in anomaly_glossary: %s", stdout.String())
 	}
 
-	// Verify Markdown output from expr hook includes ### Anomaly Glossary.
+	// Verify Markdown output from expr rule includes ### Anomaly Glossary.
 	var mdOut, mdErr bytes.Buffer
 	mdCode := run([]string{"tf", "-c", cfgPath, "-f", "markdown"}, strings.NewReader(planJSON), &mdOut, &mdErr)
 	if mdCode != 0 || !strings.Contains(mdOut.String(), "### Anomaly Glossary") ||
-		!strings.Contains(mdOut.String(), "**UNPINNED_MODULE_SOURCE** *(Unpinned Git Module Source — `hook:unpinned-git-expr`)*") {
-		t.Fatalf("expected Markdown Anomaly Glossary from expr hook, code=%d out=\n%s", mdCode, mdOut.String())
+		!strings.Contains(mdOut.String(), "**UNPINNED_MODULE_SOURCE** *(Unpinned Git Module Source — `rule:unpinned-git-expr`)*") {
+		t.Fatalf("expected Markdown Anomaly Glossary from expr rule, code=%d out=\n%s", mdCode, mdOut.String())
 	}
 
-	// 2. With --enable-hooks: config exec hook executes too (while k8s-ignored-hook is skipped).
+	// 2. With --enable-hooks: config exec rule executes too (while k8s-ignored-rule is filtered by adapter).
 	stdout.Reset()
 	stderr.Reset()
 	code = run([]string{"tf", "-c", cfgPath, "--enable-hooks", "--fail-on", "HIGH"}, strings.NewReader(planJSON), &stdout, &stderr)
 	if code != 2 {
 		t.Fatalf("expected exit 2, got %d stderr=%s", code, stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "EXEC_CFG_HOOK") {
-		t.Fatalf("expected EXEC_CFG_HOOK when --enable-hooks passed, got %s", stdout.String())
+	if !strings.Contains(stdout.String(), "EXEC_CFG_RULE") {
+		t.Fatalf("expected EXEC_CFG_RULE when --enable-hooks passed, got %s", stdout.String())
 	}
 
 	// 3. Ad-hoc CLI --hook works without --enable-hooks, supports pre_render + post_render wrapping and meta propagation.
+	//    Hooks are transforms only: anomalies a hook returns are ignored.
 	stdout.Reset()
 	stderr.Reset()
-	preRenderCmd := `pre_render=sh -c 'cat >/dev/null && printf "{\"action\":\"continue\",\"meta\":{\"pre_render_seen\":true},\"anomalies\":[{\"code\":\"PRE_RENDER_ANOM\",\"severity\":\"HIGH\",\"address\":\"module.unpinned\",\"summary\":\"pre render check\"}],\"glossary\":{\"PRE_RENDER_ANOM\":{\"title\":\"Pre-Render Check\",\"description\":\"Custom check at pre_render stage.\"}}}"'`
+	preRenderCmd := `pre_render=sh -c 'cat >/dev/null && printf "{\"action\":\"continue\",\"meta\":{\"pre_render_seen\":true},\"anomalies\":[{\"code\":\"PRE_RENDER_ANOM\",\"severity\":\"HIGH\",\"address\":\"module.unpinned\",\"summary\":\"pre render check\"}]}"'`
 	postRenderSh := `post_render=sh -c 'inp=$(cat); case "$inp" in *"\"exit_code\":2"*"\"pre_render_seen\":true"*) printf "{\"action\":\"continue\",\"data\":{\"output\":\"WRAPPED_OK\"}}" ;; *) echo "missing meta/exit_code: $inp" >&2; exit 1 ;; esac'`
 
-	// First test pre_render glossary output without post_render wrapping.
 	var preOut, preErr bytes.Buffer
 	preCode := run([]string{"tf", "--fail-on", "HIGH", "--hook", preRenderCmd}, strings.NewReader(planJSON), &preOut, &preErr)
-	if preCode != 2 || !strings.Contains(preOut.String(), `"PRE_RENDER_ANOM"`) || !strings.Contains(preOut.String(), `"Pre-Render Check"`) {
-		t.Fatalf("expected pre_render glossary in JSON output, code=%d out=%s err=%s", preCode, preOut.String(), preErr.String())
+	if preCode != 0 || strings.Contains(preOut.String(), "PRE_RENDER_ANOM") {
+		t.Fatalf("expected hook-returned anomalies ignored, code=%d out=%s err=%s", preCode, preOut.String(), preErr.String())
 	}
 
-	code = run([]string{"tf", "--fail-on", "HIGH", "--hook", preRenderCmd, "--hook", postRenderSh}, strings.NewReader(planJSON), &stdout, &stderr)
+	code = run([]string{"tf", "-c", cfgPath, "--fail-on", "HIGH", "--hook", preRenderCmd, "--hook", postRenderSh}, strings.NewReader(planJSON), &stdout, &stderr)
 	if code != 2 {
-		t.Fatalf("expected exit 2 from pre_render HIGH anomaly, got %d stderr=%s", code, stderr.String())
+		t.Fatalf("expected exit 2 from CRITICAL rule anomaly, got %d stderr=%s", code, stderr.String())
 	}
 	if stdout.String() != "WRAPPED_OK" {
 		t.Fatalf("expected post_render wrapped output 'WRAPPED_OK', got %q (stderr=%s)", stdout.String(), stderr.String())
@@ -436,7 +440,7 @@ hooks:
 	// 4. Hook action: "abort" exits with code 1 and error on stderr.
 	stdout.Reset()
 	stderr.Reset()
-	abortHook := `post_analyze=sh -c 'cat >/dev/null && printf "{\"action\":\"abort\",\"message\":\"policy rejected\"}"'`
+	abortHook := `post_classify=sh -c 'cat >/dev/null && printf "{\"action\":\"abort\",\"message\":\"policy rejected\"}"'`
 	code = run([]string{"tf", "--hook", abortHook}, strings.NewReader(planJSON), &stdout, &stderr)
 	if code != 1 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "policy rejected") {
 		t.Fatalf("expected abort exit 1 with empty stdout and stderr message, code=%d stdout=%q stderr=%q",
@@ -506,6 +510,54 @@ func TestExampleRulePacksCompileAndExecute(t *testing.T) {
 			if !strings.Contains(out, tc.wantCode) || !strings.Contains(out, tc.wantTitle) {
 				t.Fatalf("%s: expected %q and %q in markdown output:\n%s", tc.name, tc.wantCode, tc.wantTitle, out)
 			}
+			if !strings.Contains(out, tc.wantTitle+" — `rule:") {
+				t.Fatalf("%s: expected rule: provenance for %q in glossary:\n%s", tc.name, tc.wantCode, out)
+			}
 		})
+	}
+}
+
+func TestColorDecision(t *testing.T) {
+	env := func(vals map[string]string) func(string) string {
+		return func(k string) string { return vals[k] }
+	}
+	cases := []struct {
+		name    string
+		format  string
+		noColor bool
+		tty     bool
+		getenv  func(string) string
+		want    bool
+	}{
+		{name: "table tty NO_COLOR unset", format: "table", tty: true, getenv: env(nil), want: true},
+		{name: "table tty NO_COLOR=1", format: "table", tty: true, getenv: env(map[string]string{"NO_COLOR": "1"}), want: false},
+		{name: "table tty NO_COLOR empty", format: "table", tty: true, getenv: env(map[string]string{"NO_COLOR": ""}), want: true},
+		{name: "table tty --no-color", format: "table", noColor: true, tty: true, getenv: env(nil), want: false},
+		{name: "table not a tty", format: "table", tty: false, getenv: env(nil), want: false},
+		{name: "markdown tty", format: "markdown", tty: true, getenv: env(nil), want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := colorEnabled(tc.format, tc.noColor, tc.tty, tc.getenv); got != tc.want {
+				t.Fatalf("colorEnabled(%q, %v, %v) = %v, want %v", tc.format, tc.noColor, tc.tty, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCLITableFormatNoColor(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run(
+		[]string{"tf", "-f", "table", "--no-color", "-i", "../../testdata/terraform/import_and_forget.json"},
+		strings.NewReader(""), &stdout, &stderr,
+	)
+	if code != 0 {
+		t.Fatalf("expected exit 0, got code=%d stderr=%q", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "CHANGES DETECTED") {
+		t.Fatalf("expected table output, got:\n%s", stdout.String())
+	}
+	if strings.Contains(stdout.String(), "\x1b") {
+		t.Fatalf("expected no escape bytes, got:\n%q", stdout.String())
 	}
 }

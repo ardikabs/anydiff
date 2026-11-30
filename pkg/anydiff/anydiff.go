@@ -13,7 +13,9 @@ import (
 	"github.com/ardikabs/anydiff/internal/adapters/terraform"
 	"github.com/ardikabs/anydiff/internal/pipeline"
 	"github.com/ardikabs/anydiff/internal/render"
+	"github.com/ardikabs/anydiff/internal/rule"
 	"github.com/ardikabs/anydiff/pkg/config"
+	"github.com/ardikabs/anydiff/pkg/detector"
 	"github.com/ardikabs/anydiff/pkg/hook"
 	"github.com/ardikabs/anydiff/pkg/model"
 )
@@ -80,6 +82,16 @@ func Digest(ctx context.Context, mode Mode, opts ...Option) (*Result, error) {
 		return nil, err
 	}
 
+	rules, err := rule.Build(adapterName, cfg.Rules, o.enableConfigExec, o.hookStderr)
+	if err != nil {
+		return nil, err
+	}
+	sdkRules, err := resolveDetectors(cfg, o.detectors)
+	if err != nil {
+		return nil, err
+	}
+	rules = append(rules, sdkRules...)
+
 	rawInput, err := parseAdapterInput(adapterName, o.input, o.base)
 	if err != nil {
 		return nil, err
@@ -91,9 +103,10 @@ func Digest(ctx context.Context, mode Mode, opts ...Option) (*Result, error) {
 		VerboseDiffs:     o.verboseDiffs,
 		Filter:           o.filter,
 		Format:           formatNorm,
+		Color:            o.color,
 		FailOn:           failOn,
 		MaxOutputBytes:   cfg.MaxOutputBytes,
-		DetectorRegistry: adapter.DefaultDetectors(),
+		DetectorRegistry: rule.NewRegistry(adapter.DefaultDetectors(), !cfg.DisableBuiltinDetectors, rules),
 		HookRunner:       runner,
 		HookMeta:         o.hookMeta,
 	})
@@ -110,8 +123,9 @@ func Digest(ctx context.Context, mode Mode, opts ...Option) (*Result, error) {
 	}, nil
 }
 
-// Render encodes an existing Digest into deterministic JSON or Markdown, applying optional
-// progressive byte-budget trimming when maxOutputBytes > 0.
+// Render encodes an existing Digest into deterministic JSON, Markdown, or table output
+// (always without colour), applying optional progressive byte-budget trimming when
+// maxOutputBytes > 0.
 func Render(d *model.Digest, format Format, maxOutputBytes int) ([]byte, bool, error) {
 	if maxOutputBytes < 0 {
 		return nil, false, fmt.Errorf("max-output-bytes must be >= 0 (got %d)", maxOutputBytes)
@@ -160,8 +174,8 @@ func normalizeFormat(format Format) (string, error) {
 	if norm == "" {
 		return string(FormatJSON), nil
 	}
-	if norm != string(FormatJSON) && norm != string(FormatMarkdown) {
-		return "", fmt.Errorf("unsupported format %q (supported: json, markdown)", format)
+	if !render.SupportedFormat(norm) {
+		return "", fmt.Errorf("unsupported format %q (supported: %s)", format, render.SupportedFormatsText)
 	}
 	return norm, nil
 }
@@ -176,6 +190,9 @@ func resolveConfig(o *options) (*config.Config, error) {
 		if o.cfg != nil {
 			cp := *o.cfg
 			cfg = &cp
+			if err := cfg.Validate(); err != nil {
+				return nil, fmt.Errorf("invalid config: %w", err)
+			}
 		} else {
 			cfg = config.Default()
 		}
@@ -216,6 +233,35 @@ func resolveConfig(o *options) (*config.Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// resolveDetectors validates SDK detectors registered with WithDetector and wraps
+// each one with the rule contract. Names share one namespace with config rules,
+// because both are reported as "rule:<name>".
+func resolveDetectors(cfg *config.Config, dets []detector.Detector) ([]detector.Detector, error) {
+	if len(dets) == 0 {
+		return nil, nil
+	}
+	seen := make(map[string]struct{}, len(cfg.Rules)+len(dets))
+	for _, rc := range cfg.Rules {
+		seen[rc.Name] = struct{}{}
+	}
+	out := make([]detector.Detector, 0, len(dets))
+	for i, d := range dets {
+		if d == nil {
+			return nil, fmt.Errorf("detector[%d]: nil detector", i)
+		}
+		name := strings.TrimSpace(d.Name())
+		if name == "" {
+			return nil, fmt.Errorf("detector[%d]: Name() must be non-empty", i)
+		}
+		if _, dup := seen[name]; dup {
+			return nil, fmt.Errorf("detector[%d] (%s): duplicate rule name", i, name)
+		}
+		seen[name] = struct{}{}
+		out = append(out, rule.External(d))
+	}
+	return out, nil
 }
 
 func resolveHookRunner(adapterName string, cfg *config.Config, o *options) (*hook.Runner, error) {

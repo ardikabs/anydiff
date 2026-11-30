@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/ardikabs/anydiff/internal/detector"
 	"github.com/ardikabs/anydiff/internal/pipeline"
 	"github.com/ardikabs/anydiff/internal/redact"
 	"github.com/ardikabs/anydiff/pkg/config"
+	"github.com/ardikabs/anydiff/pkg/detector"
 	"github.com/ardikabs/anydiff/pkg/hook"
 	"github.com/ardikabs/anydiff/pkg/model"
 	tfjson "github.com/hashicorp/terraform-json"
@@ -38,9 +38,11 @@ func (Adapter) InputMeta(rawInput any) pipeline.InputMetadata {
 	if !ok || plan == nil {
 		return pipeline.InputMetadata{}
 	}
+	tool, version := plan.Tool()
 	return pipeline.InputMetadata{
 		InputHash:     plan.PlanHash,
-		ToolVersion:   plan.TerraformVersion,
+		Tool:          tool,
+		ToolVersion:   version,
 		FormatVersion: plan.FormatVersion,
 	}
 }
@@ -153,7 +155,7 @@ func (Adapter) Classify(s *pipeline.State) error {
 		Checks:       as.Checks,
 		PriorModules: as.PriorModules,
 	}
-	as.ManagedChanges, as.DriftChanges = Classify(
+	as.ManagedChanges, as.DriftChanges = classify(
 		as.Plan, input, s.Config, s.RiskOverrides, s.VerboseDiffs, s.Digest,
 	)
 	return nil
@@ -166,7 +168,7 @@ func (Adapter) BuildDetectContext(s *pipeline.State) *detector.DetectContext {
 	if as.Plan != nil {
 		planConfig = as.Plan.Config
 	}
-	return BuildDetectContext(
+	return buildDetectContext(
 		as.ManagedChanges,
 		as.DriftChanges,
 		buildDriftRedactionMap(as.DriftItems),

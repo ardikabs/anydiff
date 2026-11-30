@@ -2,7 +2,7 @@
 
 `anydiff` turns verbose **Terraform/OpenTofu JSON plans**, **Kubernetes YAML manifests**, and **Git repository diffs** into compact, deterministic, secret-redacted semantic digests for AI review agents, pull request summaries, and CI/CD gates.
 
-New to `anydiff`? Start with [Getting Started](getting-started.md). For the complete list of all **26 built-in anomaly codes** and curated extra `type: expr` rules, see the dedicated [Anomaly Codes & Rule Catalog](anomaly-codes.md).
+New to `anydiff`? Start with [Getting Started](getting-started.md). For the complete list of all **26 built-in anomaly codes** and curated opt-in rule packs, see the dedicated [Anomaly Codes & Rule Catalog](anomaly-codes.md).
 
 ---
 
@@ -61,6 +61,56 @@ git diff origin/main...HEAD | anydiff repo --format markdown
 anydiff repo -i pr.diff -c rules/repo.yaml --fail-on HIGH
 ```
 
+### Table View (`-f table`)
+
+`-f table` prints a summary dashboard for reading in a terminal: a header, a change status, a stats table, an anomalies table, and a glossary of the anomaly codes that fired. Long text wraps inside its cell and is never cut off. The table shows a summary only, not each change: use `-f markdown` or `-f json` for per-change details and evidence.
+
+`--max-output-bytes` does not apply to `-f table`, which is already a short summary.
+
+```bash
+anydiff tf -i testdata/terraform/repetition_migration.json -f table
+```
+
+```text
+anydiff Summary · terraform
+
+ ● CHANGES DETECTED   1 anomaly · highest HIGH
+
+Tool terraform 1.9.8 · Format 1.2 · Analyzer 0.1.0
+
+╭───────────────────────────────────╮
+│ create │ delete │ total_evaluated │
+│ ───────────────────────────────── │
+│      2 │      2 │               4 │
+╰───────────────────────────────────╯
+
+Anomalies (1) · 1 HIGH
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ SEVERITY │ CODE                            │ ADDRESS                            │ TIER    │ SUMMARY                            │
+│ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ HIGH     │ INCOMPLETE_REPETITION_MIGRATION │ module.network.aws_subnet.isolated │ NETWORK │ Repetition mode switched on        │
+│          │                                 │                                    │         │ module.network.aws_subnet.isolated │
+│          │                                 │                                    │         │ without moved blocks (2 delete, 2  │
+│          │                                 │                                    │         │ create).                           │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Anomaly Glossary (1)
+╭─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ CODE                            │ TITLE                │ SOURCE  │ DESCRIPTION                    │ RECOMMENDATION              │
+│ ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ INCOMPLETE_REPETITION_MIGRATION │ Incomplete           │ builtin │ A resource switched between    │ Add moved blocks to migrate │
+│                                 │ Repetition Migration │         │ count and for_each (or         │ existing state instances    │
+│                                 │                      │         │ single-instance) without moved │ across count/for_each       │
+│                                 │                      │         │ blocks, causing Terraform to   │ repetition modes without    │
+│                                 │                      │         │ delete old state instances and │ destruction.                │
+│                                 │                      │         │ create new ones.               │                             │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Details: re-run with -f markdown or -f json for per-change details and evidence.
+```
+
+In a terminal, the status badge and the severities are coloured (CRITICAL bold red, HIGH red, MEDIUM yellow, LOW dim). Colour turns on only when `stdout` is a terminal, so piped or redirected output stays plain. Set `NO_COLOR` or pass `--no-color` to turn it off. JSON and Markdown output never contain colour.
+
 ### AI Agent Two-Step Drill-Down Workflow
 
 Instead of feeding megabytes of raw plans or diffs into an LLM context window:
@@ -83,7 +133,8 @@ Instead of feeding megabytes of raw plans or diffs into an LLM context window:
 | :--- | :---: | :--- | :--- |
 | `--input` | `-i` | `-` (stdin) | Input file path (or directory for `anydiff k8s`). |
 | `--base` | `-b` | `""` | *(`anydiff k8s` only)* Base manifest file or directory to diff against `--input`. |
-| `--format` | `-f` | `json` | Output format: `json` or `markdown`. |
+| `--format` | `-f` | `json` | Output format: `json`, `markdown`, or `table`. See [Table View](#table-view--f-table). |
+| `--no-color` | — | `false` | Disable colour in `table` output. Colour is on only when `stdout` is a terminal and `NO_COLOR` is unset or empty. |
 | `--config` | `-c` | `""` | Path to `.anydiff.yaml`. |
 | `--filter` | — | `""` | Clean boundary prefix filter (address, namespace/kind, or file path). |
 | `--collapse-threshold` | — | `5` | Collapse repetitive identical changes at or above this count (`0` disables). |
@@ -91,26 +142,26 @@ Instead of feeding megabytes of raw plans or diffs into an LLM context window:
 | `--max-output-bytes` | — | `0` | Global output byte cap (`0` = unlimited). Preserves `metadata`, `stats`, `anomalies`, and `anomaly_glossary`. |
 | `--verbose-diffs` | — | `false` | Include full before/after values for `STANDARD` updates and formatting-only diffs. |
 | `--fail-on` | — | `""` | Exit with code `2` if any anomaly meets or exceeds `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`. |
-| `--enable-hooks` | — | `false` | Opt-in gate required to execute `type: exec` hooks declared in `.anydiff.yaml`. |
+| `--enable-hooks` | — | `false` | Opt-in gate required to execute `type: exec` hooks and rules declared in `.anydiff.yaml`. |
 | `--hook` | — | `""` | Repeatable ad-hoc trusted `exec` hook in `<stage>=<command>` form. |
 
 ### Streams & Exit Codes
 
-* **`stdout`:** Exclusively contains the rendered JSON or Markdown digest.
-* **`stderr`:** Exclusively contains warnings, hook stderr, and errors.
+* **`stdout`:** Exclusively contains the rendered JSON, Markdown, or table digest.
+* **`stderr`:** Exclusively contains warnings, hook and rule stderr, and errors.
 * **`0`:** Success (or `--help` / `--version`).
-* **`1`:** Flag, parse, config, runtime, or hook error / `abort`.
+* **`1`:** Flag, parse, config, runtime, hook, or rule error / `abort`.
 * **`2`:** Analysis succeeded (`stdout` populated), and at least one anomaly met or exceeded `--fail-on`. Without `--fail-on`, `anydiff` never returns exit code `2`.
 
 ---
 
 ## 4. Configuration (`.anydiff.yaml`)
 
-For the complete `.anydiff.yaml` schema, built-in default lists, and all `type: expr` / `type: exec` hook fields (including `set_meta`, `action`, `on_error`, `timeout`, and `env`), see [Configuration & CLI Reference](references.md).
+For the complete `.anydiff.yaml` schema, built-in default lists, `rules:` fields, and all `type: expr` / `type: exec` hook fields (including `set_meta`, `action`, `on_error`, `timeout`, and `env`), see [Configuration & CLI Reference](references.md).
 
 By default (`replace_defaults: false`), list fields (`identity_fields`, `standalone_allowlist`, `risk_tiers`) **extend** built-in defaults and deduplicate cleanly. Set `replace_defaults: true` to replace specified lists outright.
 
-A single `.anydiff.yaml` in a monorepo can configure hooks for all three adapters using the optional `adapter:` field (`tf`, `k8s`, `repo`, or omitted for all):
+A single `.anydiff.yaml` in a monorepo can configure rules and hooks for all three adapters using the optional `adapter:` field (`tf`, `k8s`, `repo`, or omitted for all):
 
 ```yaml
 replace_defaults: false
@@ -128,63 +179,73 @@ anomalies:
   severity_overrides:
     K8S_UNPINNED_IMAGE: HIGH
 
-hooks:
-  pre_analyze:
-    - name: unpinned-git-module
-      adapter: tf
-      type: expr
-      when: 'any(data.digest.changes.creations.fresh_modules, {.source startsWith "git::" && !(.source contains "?ref=")})'
-      emit_anomaly:
-        code: UNPINNED_GIT_MODULE
-        severity: HIGH
-        title: "Unpinned Git Module Source"
-        description: "Fresh Terraform modules fetched over Git without an immutable ?ref= can silently drift."
-        summary: "Fresh module uses an unpinned git source."
-        recommendation: "Pin ?ref= to a release tag or commit SHA."
+rules:
+  - name: unpinned-git-module
+    adapter: tf
+    when: 'any(data.digest.changes.creations.fresh_modules, {(.source ?? "") startsWith "git::" && !((.source ?? "") contains "?ref=")})'
+    code: UNPINNED_GIT_MODULE
+    severity: HIGH
+    title: "Unpinned Git Module Source"
+    description: "Fresh Terraform modules fetched over Git without an immutable ?ref= can silently drift."
+    summary: "Fresh module uses an unpinned git source."
+    recommendation: "Pin ?ref= to a release tag or commit SHA."
 
-    - name: binary-file-check
-      adapter: repo
-      type: expr
-      when: 'any(data.digest.changes.files, {(.binary ?? false) && (.status ?? "") == "added"})'
-      emit_anomaly:
-        code: REPO_BINARY_FILE_ADDED
-        severity: MEDIUM
-        title: "Binary File Added"
-        description: "Binary files bloat Git history and cannot be audited line by line."
-        summary: "A binary file was added in this diff."
-        recommendation: "Store binary artifacts outside Git."
+  - name: binary-file-check
+    adapter: repo
+    when: 'any(data.digest.changes.files, {(.binary ?? false) && (.status ?? "") == "added"})'
+    code: REPO_BINARY_FILE_ADDED
+    severity: MEDIUM
+    title: "Binary File Added"
+    description: "Binary files bloat Git history and cannot be audited line by line."
+    summary: "A binary file was added in this diff."
+    recommendation: "Store binary artifacts outside Git."
 ```
 
 ---
 
-## 5. Pipeline Hooks (`type: expr` & `type: exec`)
+## 5. Writing Rules (`rules:`)
 
-`anydiff` runs **6 post-redaction hook stages** identically across `tf`, `k8s`, and `repo`. For the exact JSON schemas of every stage's `data` payload, `HookResponse.data` patch rules, and per-adapter `changes` / `stats` fields, see the [Hook & Data Schema Reference](hook-data-reference.md).
+Rules are how a team raises findings in its own terms: its own code, title, summary, and recommendation. They are declared under the top-level `rules:` key and run in the pipeline's `detect` stage, right after the built-in detectors, in declaration order.
 
 ```text
 Parse ─▶ Secret Redaction ─▶ [pre_classify] ─▶ Classify ─▶ [post_classify]
-                          ─▶ [pre_analyze]  ─▶ Detect   ─▶ [post_analyze]
+                          ─▶ Detect (built-in detectors, then rules:) ─▶ Finalize (policy, collapse, --filter)
                           ─▶ [pre_render]   ─▶ Render   ─▶ [post_render]
 ```
 
-### Security Model
+### Rule Schema
 
-1. **No `pre_redact` stage:** Mandatory secret redaction always executes before `pre_classify`. Every hook receives `context.redacted: true`.
-2. **Safe on untrusted PRs:** `type: expr` hooks in `.anydiff.yaml` are sandboxed and always run without `--enable-hooks`. `type: exec` hooks in `.anydiff.yaml` **only execute when `--enable-hooks` is passed** (skipped with a `stderr` warning otherwise). Ad-hoc CLI `--hook <stage>=<cmd>` hooks are trusted directly.
+| Field | Applies to | Description |
+| :--- | :--- | :--- |
+| `name` | both | Required and unique. The glossary `source` becomes `rule:<name>`. |
+| `adapter` | both | `tf`, `k8s`, `repo`, or omitted for all adapters. |
+| `type` | both | `expr` (default) or `exec`. |
+| `when` | `expr` | Required boolean expression. The rule raises one anomaly when it is `true`. |
+| `command`, `timeout`, `env` | `exec` | Executable argv, timeout (default `5s`), and extra environment variables. |
+| `on_error` | both | `fail` (default), `warn`, or `ignore`. |
+| `code`, `severity`, `summary` | both | Required for `expr`. For `exec`, defaults for anomalies that leave them out. |
+| `address`, `risk_tier`, `recommendation` | both | Optional anomaly fields (also defaults for `exec`). |
+| `title`, `description` | both | Glossary entry for `code` (`title` defaults to the code, `description` to `summary`). |
 
-### Choosing Between `pre_analyze` and `post_analyze`
+A rule whose `code` equals a built-in code (for example `REPO_LOCKFILE_ONLY_CHANGE`) overrides that code's glossary entry: the built-in's title and description are replaced by the rule's `title`, `description`, and `recommendation`, and the entry's `source` becomes `rule:<name>`.
 
-* **`pre_analyze` *(Recommended for resource/file detectors)*:** Runs on the uncollapsed, unfiltered digest. Any anomaly emitted here automatically protects the flagged item from collapsing, respects `.anydiff.yaml` overrides, and is filtered by `--filter`.
-* **`post_analyze`:** Runs after built-in detectors, policy, collapsing, and filtering—ideal for cross-anomaly correlation or plan-wide thresholds.
+See [Configuration & CLI Reference](references.md#29-top-level-rules) for validation details.
 
-### Self-Describing Anomaly Glossary
+### What a Rule Sees
 
-Whenever any anomaly fires (built-in or custom), `anydiff` includes **only the triggered codes** in `anomaly_glossary` (JSON) and `### Anomaly Glossary` (Markdown):
+Rules see the same envelope as hooks (`context`, `meta`, `stage: "detect"`) with this `data`:
 
-* **`type: expr` hooks:** Set `emit_anomaly.title` and `emit_anomaly.description` in `.anydiff.yaml`.
-* **`type: exec` hooks:** Return an optional `"glossary": { "<CODE>": { "title": "...", "description": "..." } }` map in `HookResponse`.
+* **`data.digest`:** The classified digest **before** collapsing and `--filter`, so every resource or file is visible. It uses the `--format json` schema, but `has_changes` covers every classified change (the final output recomputes it after `--filter`) and `data.digest.anomalies` holds only findings recorded before the `detect` stage. Read built-in and earlier-rule findings from `data.anomalies`.
+* **`data.anomalies`:** Anomalies raised so far by built-in detectors and earlier rules. Always a list (possibly empty), so you can correlate findings: `any(data.anomalies, {.code == "K8S_PRIVILEGED_CONTAINER"})`.
 
-#### Example `type: exec` Hook (Python)
+Per-adapter `changes` and `stats` fields are listed in the [Hook & Data Schema Reference](hook-data-reference.md).
+
+> **Null fields in `expr`:** Reading a field off a `null` parent is an evaluation error. Guard optional parents with `?.` or `??`, for example `(.key_attributes ?? {}).replicas` or `data.digest.changes?.updated ?? []`.
+
+### `expr` vs. `exec` Rules
+
+* **`type: expr`** rules are sandboxed and always run. They raise a single static anomaly built from the rule's fields, so `address` is a display label, not a data path.
+* **`type: exec`** rules run a program that reads the request JSON on `stdin` and prints `{"anomalies": [...], "glossary": {...}}` on `stdout` (empty `stdout` means no findings). Use them for per-resource findings with dynamic `address` values. Anomaly fields left empty fall back to the rule's configured `code`, `severity`, `summary`, `recommendation`, `risk_tier`, and `address`. Exec rules from `.anydiff.yaml` **only run with `--enable-hooks`**; without it they are skipped with a `stderr` warning.
 
 ```python
 #!/usr/bin/env python3
@@ -195,33 +256,105 @@ anomalies = []
 for f in req["data"]["digest"].get("changes", {}).get("files", []):
     if f.get("path", "").endswith(".env"):
         anomalies.append({
-            "code": "ENV_FILE_COMMITTED",
-            "severity": "CRITICAL",
             "address": f["path"],
             "summary": f"Environment file {f['path']} committed to Git.",
-            "recommendation": "Remove .env files from Git and add them to .gitignore."
         })
 
-json.dump({
-    "action": "continue",
-    "anomalies": anomalies,
-    "glossary": {
-        "ENV_FILE_COMMITTED": {
-            "title": "Dotenv File Committed",
-            "description": "Committing .env files frequently leaks local or production credentials into repository history.",
-            "default_severity": "CRITICAL"
-        }
-    }
-}, sys.stdout)
+json.dump({"anomalies": anomalies}, sys.stdout)
+```
+
+```yaml
+rules:
+  - name: env-file-committed
+    adapter: repo
+    type: exec
+    command: ["python3", "check_env.py"]
+    code: ENV_FILE_COMMITTED
+    severity: CRITICAL
+    title: "Dotenv File Committed"
+    description: "Committing .env files frequently leaks credentials into repository history."
+    recommendation: "Remove .env files from Git and add them to .gitignore."
 ```
 
 ```bash
-git diff origin/main...HEAD | anydiff repo --hook "pre_analyze=python3 check_env.py" --fail-on CRITICAL
+git diff origin/main...HEAD | anydiff repo -c .anydiff.yaml --enable-hooks --fail-on CRITICAL
+```
+
+### Built-in Detectors and Policy
+
+Built-in detectors are optional. You can run your own rules alongside them, or turn them off and run only your rules.
+
+**Turn off all built-in detectors.** Set `builtin_detectors: false` in `.anydiff.yaml` and pass the file with `-c`. There is no CLI flag for this setting.
+
+```yaml
+# .anydiff.yaml
+builtin_detectors: false
+
+rules:
+  - name: guard-bulk-deletion
+    adapter: tf
+    when: '(data.digest.stats.delete ?? 0) >= 20'
+    code: TEAM_BULK_DELETE
+    severity: HIGH
+    summary: "Plan deletes 20 or more resources."
+```
+
+```bash
+terraform show -json tfplan | anydiff tf -c .anydiff.yaml
+```
+
+**Turn off only some built-in detectors.** Keep `builtin_detectors` at its default (`true`) and list the codes you don't want under `anomalies.disabled`:
+
+```yaml
+anomalies:
+  disabled:
+    - K8S_DEFAULT_NAMESPACE
+    - REPO_UNPINNED_DEPENDENCY
+```
+
+From Go, set `cfg.DisableBuiltinDetectors = true` (see the [Go SDK Guide](sdk.md#5-configuration)).
+
+How policy applies:
+
+* **`anomalies.disabled` and `anomalies.severity_overrides`** apply to rule codes exactly as they apply to built-in codes.
+* Addresses flagged by rules are protected from collapsing, and rule anomalies honour `--filter`, like built-in anomalies.
+
+### Rules from Go (SDK)
+
+Rules come in three kinds that share one contract: `type: expr` and `type: exec` (declared under `rules:` in YAML or as `config.RuleConfig` in Go), and Go detectors registered with `anydiff.WithDetector`. All of them run in the `detect` stage, raise findings in your own terms, appear in the glossary as `rule:<name>`, and follow `anomalies.disabled`, `severity_overrides`, collapse protection, and `--filter`. See the [Go SDK Guide](sdk.md#6-rules) for examples and the Go detector contract.
+
+### Self-Describing Anomaly Glossary
+
+Whenever any anomaly fires (built-in or rule), `anydiff` includes **only the triggered codes** in `anomaly_glossary` (JSON) and `### Anomaly Glossary` (Markdown). A rule's entry comes from its `title` and `description`. An exec rule can also return a `"glossary": { "<CODE>": { "title": "...", "description": "..." } }` map for extra codes it raises.
+
+---
+
+## 6. Pipeline Hooks (`type: expr` & `type: exec`)
+
+Hooks transform data and integrate with other systems; they cannot raise, remove, or rewrite anomalies: `anydiff` restores the pre-hook `anomalies` after every `post_classify` and `pre_render` stage, whether a hook returned a `digest` patch or, as an in-process Go `HookFunc`, edited the live digest directly (use [rules](#5-writing-rules-rules) to raise them and `anomalies.disabled` to suppress them). `anydiff` runs **4 post-redaction hook stages** identically across `tf`, `k8s`, and `repo`:
+
+| Stage | Typical Use |
+| :--- | :--- |
+| `pre_classify` | Drop addresses, override risk tiers, or edit redacted resources before classification. |
+| `post_classify` | Edit the classified digest, or exclude addresses from built-in heuristic detectors (`excluded_from_heuristics`). |
+| `pre_render` | Edit the final digest, switch format, or change `max_output_bytes`. |
+| `post_render` | Rewrite or post the rendered output. |
+
+Any hook can `abort` the run or set shared `meta`. For the exact JSON schemas of every stage's `data` payload and `HookResponse.data` patch rules, see the [Hook & Data Schema Reference](hook-data-reference.md).
+
+### Security Model
+
+1. **No `pre_redact` stage:** Mandatory secret redaction always executes before `pre_classify`. Every hook and rule receives `context.redacted: true`.
+2. **Safe on untrusted PRs:** `type: expr` hooks and rules in `.anydiff.yaml` are sandboxed and always run without `--enable-hooks`. `type: exec` hooks and rules in `.anydiff.yaml` **only execute when `--enable-hooks` is passed** (skipped with a `stderr` warning otherwise). Ad-hoc CLI `--hook <stage>=<cmd>` hooks are trusted directly.
+
+```bash
+# Capture the post_render request (includes the rendered output) for an integration
+anydiff tf -i plan.json -f markdown --hook 'post_render=sh -c "cat > /tmp/post-render.json"'
 ```
 
 ---
 
-## 6. CI & GitOps Integration Recipes
+## 7. CI & GitOps Integration Recipes
 
 Each adapter consumes a standard artifact that CI/GitOps pipelines already generate—no live cluster credentials are required for `anydiff k8s`, and `anydiff repo` never invokes `git` internally.
 
@@ -231,7 +364,7 @@ Each adapter consumes a standard artifact that CI/GitOps pipelines already gener
 | **`anydiff k8s`** | Rendered plain Kubernetes YAML (file, directory, or multi-doc `---` stream), optionally paired with `--base` | Pre-merge ArgoCD / Flux / Helm / Kustomize review without cluster access |
 | **`anydiff repo`** | Unified `git diff <base>...<head>` | Every PR: secrets, CI/control-plane edits, version drift, breaking bumps, lockfiles |
 
-### 6.1 Producing Inputs for `anydiff k8s` in GitOps Repos
+### 7.1 Producing Inputs for `anydiff k8s` in GitOps Repos
 
 Use **diff mode** (`--base <old> --input <new>`) in pull requests so diff-only anomalies (`K8S_IMMUTABLE_FIELD_CHANGE`, `K8S_STATEFUL_WORKLOAD_REMOVAL`) fire alongside security and workload checks.
 
@@ -276,7 +409,7 @@ kustomize build ./overlays/prod           > /tmp/head.yaml
 anydiff k8s --base /tmp/live.yaml --input /tmp/head.yaml -f markdown > k8s-drift.md
 ```
 
-### 6.2 GitHub Actions Example (Combined Monorepo PR Workflow)
+### 7.2 GitHub Actions Example (Combined Monorepo PR Workflow)
 
 ```yaml
 name: anydiff PR Review
@@ -315,7 +448,7 @@ jobs:
             | anydiff tf -c .anydiff.yaml -f markdown --fail-on HIGH > tf.md
 ```
 
-### 6.3 GitLab CI Example
+### 7.3 GitLab CI Example
 
 ```yaml
 anydiff:mr-review:
@@ -344,7 +477,7 @@ anydiff:mr-review:
 
 ---
 
-## 7. Glossary of Terms
+## 8. Glossary of Terms
 
 | Term | Definition |
 | :--- | :--- |

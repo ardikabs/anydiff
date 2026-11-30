@@ -5,8 +5,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/ardikabs/anydiff/internal/detector"
+	"github.com/ardikabs/anydiff/internal/render"
 	"github.com/ardikabs/anydiff/pkg/config"
+	"github.com/ardikabs/anydiff/pkg/detector"
 	"github.com/ardikabs/anydiff/pkg/hook"
 	"github.com/ardikabs/anydiff/pkg/model"
 )
@@ -33,6 +34,7 @@ type State struct {
 	VerboseDiffs   bool
 	Filter         string
 	Format         string
+	Color          bool
 	FailOn         string
 	MaxOutputBytes int
 
@@ -53,6 +55,7 @@ type Options struct {
 	VerboseDiffs     bool
 	Filter           string
 	Format           string
+	Color            bool
 	FailOn           string
 	MaxOutputBytes   int
 	DetectorRegistry *detector.Registry
@@ -115,7 +118,7 @@ func (p *Pipeline) Run(ctx context.Context, s *State) error {
 	return nil
 }
 
-// DefaultPipeline returns the standard 11-stage end-to-end execution pipeline
+// DefaultPipeline returns the standard 9-stage end-to-end execution pipeline
 // covering redaction, classification, detection, digest finalization, hooks, and rendering.
 func DefaultPipeline() *Pipeline {
 	return New(
@@ -123,17 +126,15 @@ func DefaultPipeline() *Pipeline {
 		PreClassifyHookStage{},
 		ClassifyStage{},
 		PostClassifyHookStage{},
-		PreAnalyzeHookStage{},
 		DetectStage{},
 		FinalizeDigestStage{},
-		PostAnalyzeHookStage{},
 		PreRenderHookStage{},
 		RenderStage{},
 		PostRenderHookStage{},
 	)
 }
 
-// Execute runs the full 11-stage pipeline (analysis, hooks, budget-aware rendering, and fail-on checks).
+// Execute runs the full 9-stage pipeline (analysis, hooks, budget-aware rendering, and fail-on checks).
 func Execute(ctx context.Context, rawInput any, opts Options) (*Result, error) {
 	state, err := newState(rawInput, opts)
 	if err != nil {
@@ -151,7 +152,7 @@ func Execute(ctx context.Context, rawInput any, opts Options) (*Result, error) {
 	}, nil
 }
 
-// BuildHookContext constructs the immutable HookContext shared across all 6 hook stages.
+// BuildHookContext constructs the immutable HookContext shared across all hook stages and rules.
 func BuildHookContext(adapter Adapter, rawInput any, opts Options, cfg *config.Config) hook.HookContext {
 	if cfg == nil {
 		cfg = config.Default()
@@ -181,6 +182,7 @@ func BuildHookContext(adapter Adapter, rawInput any, opts Options, cfg *config.C
 		if provider, ok := adapter.(InputMetadataProvider); ok {
 			meta := provider.InputMeta(rawInput)
 			hCtx.InputHash = meta.InputHash
+			hCtx.Tool = meta.Tool
 			hCtx.ToolVersion = meta.ToolVersion
 			hCtx.FormatVersion = meta.FormatVersion
 		}
@@ -201,8 +203,8 @@ func newState(rawInput any, opts Options) (*State, error) {
 	}
 
 	format := normalizeFormat(opts.Format)
-	if format != "json" && format != "markdown" {
-		return nil, fmt.Errorf("unsupported format %q (supported: json, markdown)", opts.Format)
+	if !render.SupportedFormat(format) {
+		return nil, fmt.Errorf("unsupported format %q (supported: %s)", opts.Format, render.SupportedFormatsText)
 	}
 
 	var failOn string
@@ -250,6 +252,7 @@ func newState(rawInput any, opts Options) (*State, error) {
 		VerboseDiffs:   opts.VerboseDiffs,
 		Filter:         opts.Filter,
 		Format:         format,
+		Color:          opts.Color,
 		FailOn:         failOn,
 		MaxOutputBytes: maxOutBytes,
 	}, nil

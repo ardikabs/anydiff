@@ -36,15 +36,12 @@ func TestGoldenFixturesAndSHA256Determinism(t *testing.T) {
 	for _, fixturePath := range fixtures {
 		base := strings.TrimSuffix(filepath.Base(fixturePath), ".json")
 		t.Run(base, func(t *testing.T) {
-			runFormats := func() ([]byte, []byte) {
+			runFormats := func() ([]byte, []byte, []byte) {
 				plan, err := ParseFile(fixturePath)
 				if err != nil {
 					t.Fatalf("parse %s: %v", fixturePath, err)
 				}
-				digest, err := Analyze(plan, Options{})
-				if err != nil {
-					t.Fatalf("analyze %s: %v", fixturePath, err)
-				}
+				digest := runDigest(t, plan, testOpts{})
 				jBytes, err := render.JSON(digest)
 				if err != nil {
 					t.Fatalf("render json %s: %v", fixturePath, err)
@@ -53,20 +50,28 @@ func TestGoldenFixturesAndSHA256Determinism(t *testing.T) {
 				if err != nil {
 					t.Fatalf("render markdown %s: %v", fixturePath, err)
 				}
-				return jBytes, mBytes
+				tBytes, err := render.Table(digest, render.Options{})
+				if err != nil {
+					t.Fatalf("render table %s: %v", fixturePath, err)
+				}
+				return jBytes, mBytes, tBytes
 			}
 
-			j1, m1 := runFormats()
-			j2, m2 := runFormats()
+			j1, m1, t1 := runFormats()
+			j2, m2, t2 := runFormats()
 			if sha256.Sum256(j1) != sha256.Sum256(j2) {
 				t.Fatalf("non-deterministic JSON output for %s", base)
 			}
 			if sha256.Sum256(m1) != sha256.Sum256(m2) {
 				t.Fatalf("non-deterministic Markdown output for %s", base)
 			}
+			if !bytes.Equal(t1, t2) {
+				t.Fatalf("non-deterministic table output for %s", base)
+			}
 
 			jsonGoldenPath := filepath.Join(goldenDir, base+".golden.json")
 			mdGoldenPath := filepath.Join(goldenDir, base+".golden.md")
+			tableGoldenPath := filepath.Join(goldenDir, base+".golden.table")
 
 			if *updateGolden {
 				if err := os.WriteFile(jsonGoldenPath, j1, 0o644); err != nil {
@@ -74,6 +79,9 @@ func TestGoldenFixturesAndSHA256Determinism(t *testing.T) {
 				}
 				if err := os.WriteFile(mdGoldenPath, m1, 0o644); err != nil {
 					t.Fatalf("write %s: %v", mdGoldenPath, err)
+				}
+				if err := os.WriteFile(tableGoldenPath, t1, 0o644); err != nil {
+					t.Fatalf("write %s: %v", tableGoldenPath, err)
 				}
 				return
 			}
@@ -93,6 +101,14 @@ func TestGoldenFixturesAndSHA256Determinism(t *testing.T) {
 			if !bytes.Equal(m1, wantMD) {
 				t.Fatalf("Markdown golden mismatch for %s\ngot:\n%s\nwant:\n%s", base, string(m1), string(wantMD))
 			}
+
+			wantTable, err := os.ReadFile(tableGoldenPath)
+			if err != nil {
+				t.Fatalf("read %s: %v (run go test -update to generate)", tableGoldenPath, err)
+			}
+			if !bytes.Equal(t1, wantTable) {
+				t.Fatalf("table golden mismatch for %s\ngot:\n%s\nwant:\n%s", base, string(t1), string(wantTable))
+			}
 		})
 	}
 }
@@ -102,10 +118,7 @@ func TestOpenTofuPlanFixture(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse opentofu plan: %v", err)
 	}
-	digest, err := Analyze(plan, Options{})
-	if err != nil {
-		t.Fatalf("analyze opentofu plan: %v", err)
-	}
+	digest := runDigest(t, plan, testOpts{})
 	tc := model.TerraformChangesFromDigest(digest)
 	if digest.Stats[model.StatTotalEvaluated] != 3 ||
 		digest.Stats[model.StatCreate] != 1 ||

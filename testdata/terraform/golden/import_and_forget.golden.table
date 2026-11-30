@@ -1,0 +1,55 @@
+anydiff Summary · terraform
+
+ ● CHANGES DETECTED   3 anomalies · highest CRITICAL
+
+Tool terraform 1.10.2 · Format 1.2 · Analyzer 0.1.0
+
+╭──────────────────────────────────────────────────────╮
+│ delete │ forget │ import │ replace │ total_evaluated │
+│ ──────────────────────────────────────────────────── │
+│      1 │      1 │      3 │       3 │               8 │
+╰──────────────────────────────────────────────────────╯
+
+Anomalies (3) · 1 CRITICAL · 1 HIGH · 1 MEDIUM
+╭─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ SEVERITY │ CODE                        │ ADDRESS                              │ TIER     │ SUMMARY                              │
+│ ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ CRITICAL │ DESTRUCTIVE_STATEFUL_CHANGE │ module.legacy.aws_db_instance.       │ STATEFUL │ Stateful resource                    │
+│          │                             │ imported_replace                     │          │ module.legacy.aws_db_instance.       │
+│          │                             │                                      │          │ imported_replace is scheduled for    │
+│          │                             │                                      │          │ destroy-before-create replacement.   │
+│ ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ HIGH     │ DESTRUCTIVE_STATEFUL_CHANGE │ module.legacy.aws_s3_bucket.staging_ │ STATEFUL │ Stateful resource                    │
+│          │                             │ logs                                 │          │ module.legacy.aws_s3_bucket.staging_ │
+│          │                             │                                      │          │ logs is scheduled for                │
+│          │                             │                                      │          │ create-before-destroy replacement    │
+│          │                             │                                      │          │ (original instance is destroyed;     │
+│          │                             │                                      │          │ check data-loss and naming-collision │
+│          │                             │                                      │          │ risk).                               │
+│ ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ MEDIUM   │ UNKNOWN_REPLACE_TRIGGER     │ module.network.aws_subnet.cascade    │ NETWORK  │ Replacement of                       │
+│          │                             │                                      │          │ module.network.aws_subnet.cascade is │
+│          │                             │                                      │          │ triggered by an attribute that is    │
+│          │                             │                                      │          │ (known after apply).                 │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Anomaly Glossary (2)
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ CODE                        │ TITLE                │ SOURCE  │ DESCRIPTION                    │ RECOMMENDATION               │
+│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ DESTRUCTIVE_STATEFUL_CHANGE │ Destructive Stateful │ builtin │ A stateful resource (database, │ Verify backups, lifecycle    │
+│                             │ Change               │         │ storage bucket, disk, or       │ prevent_destroy, or moved    │
+│                             │                      │         │ encryption key) is scheduled   │ blocks before applying.      │
+│                             │                      │         │ for permanent deletion or      │                              │
+│                             │                      │         │ replacement, risking data loss │                              │
+│                             │                      │         │ or service disruption.         │                              │
+│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ UNKNOWN_REPLACE_TRIGGER     │ Unknown Replace      │ builtin │ A force-new attribute listed   │ Verify upstream computed     │
+│                             │ Trigger              │         │ in replace_paths resolves to   │ dependencies causing         │
+│                             │                      │         │ (known after apply),           │ replacement before applying. │
+│                             │                      │         │ indicating an upstream         │                              │
+│                             │                      │         │ computed change may cascade    │                              │
+│                             │                      │         │ into resource replacement.     │                              │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Details: re-run with -f markdown or -f json for per-change details and evidence.

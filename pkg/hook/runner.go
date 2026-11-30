@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/ardikabs/anydiff/pkg/config"
-	"github.com/ardikabs/anydiff/pkg/model"
 )
 
 // AbortError indicates a hook explicitly aborted the pipeline via action: "abort".
@@ -31,7 +30,7 @@ type registeredHook struct {
 	fn      HookFunc
 }
 
-// Runner orchestrates pipeline hook execution across all 6 post-redaction stages.
+// Runner orchestrates pipeline hook execution across all 4 post-redaction stages.
 type Runner struct {
 	stages map[Stage][]registeredHook
 	stderr io.Writer
@@ -134,16 +133,13 @@ func (r *Runner) HasStage(stage Stage) bool {
 	return r != nil && len(r.stages[stage]) > 0
 }
 
-// StageOutcome holds collected anomalies, glossary descriptors, and final stage data
-// after all hooks in a stage finish.
+// StageOutcome holds the final stage data after all hooks in a stage finish.
 type StageOutcome struct {
-	Anomalies []model.Anomaly
-	Glossary  map[string]model.AnomalyDescriptor
-	Data      any
+	Data any
 }
 
 // RunStage sequentially executes all hooks registered for stage, propagating
-// meta, anomalies, and data updates forward. If updateData is provided and a hook
+// meta and data updates forward. If updateData is provided and a hook
 // returns non-nil resp.Data, updateData(currentData, resp.Data) produces the next
 // data object piped to subsequent hooks and returned in StageOutcome.Data.
 func (r *Runner) RunStage(
@@ -166,8 +162,6 @@ func (r *Runner) RunStage(
 
 	reqCtx.Redacted = true
 	currentData := initialData
-	var allAnomalies []model.Anomaly
-	var stageGlossary map[string]model.AnomalyDescriptor
 
 	for _, h := range r.stages[stage] {
 		req := &HookRequest{
@@ -207,31 +201,6 @@ func (r *Runner) RunStage(
 			continue
 		}
 
-		if len(resp.Anomalies) > 0 {
-			normAnoms, err := NormalizeAnomalies(resp.Anomalies)
-			if err != nil {
-				if handleErr := r.handleHookError(stage, h, err); handleErr != nil {
-					return nil, handleErr
-				}
-				continue
-			}
-			allAnomalies = append(allAnomalies, normAnoms...)
-		}
-
-		if len(resp.Glossary) > 0 {
-			normGlossary, err := NormalizeGlossary(resp.Glossary, h.name)
-			if err != nil {
-				if handleErr := r.handleHookError(stage, h, err); handleErr != nil {
-					return nil, handleErr
-				}
-				continue
-			}
-			if stageGlossary == nil {
-				stageGlossary = make(map[string]model.AnomalyDescriptor, len(normGlossary))
-			}
-			maps.Copy(stageGlossary, normGlossary)
-		}
-
 		maps.Copy(meta, resp.Meta)
 
 		if resp.Data != nil && updateData != nil {
@@ -246,11 +215,7 @@ func (r *Runner) RunStage(
 		}
 	}
 
-	return &StageOutcome{
-		Anomalies: allAnomalies,
-		Glossary:  stageGlossary,
-		Data:      currentData,
-	}, nil
+	return &StageOutcome{Data: currentData}, nil
 }
 
 func (r *Runner) handleHookError(stage Stage, h registeredHook, err error) error {

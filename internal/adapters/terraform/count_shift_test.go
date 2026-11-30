@@ -15,10 +15,7 @@ func TestCountShiftRemovalFixture(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	digest, err := Analyze(plan, Options{})
-	if err != nil {
-		t.Fatalf("analyze: %v", err)
-	}
+	digest := runDigest(t, plan, testOpts{})
 
 	shifts := make(map[string]model.Anomaly)
 	for _, a := range digest.Anomalies {
@@ -63,10 +60,7 @@ func TestCountShiftInsertionFixture(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	digest, err := Analyze(plan, Options{})
-	if err != nil {
-		t.Fatalf("analyze: %v", err)
-	}
+	digest := runDigest(t, plan, testOpts{})
 
 	var shift *model.Anomaly
 	for i := range digest.Anomalies {
@@ -91,10 +85,7 @@ func TestCountShiftModuleFixture(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	digest, err := Analyze(plan, Options{})
-	if err != nil {
-		t.Fatalf("analyze: %v", err)
-	}
+	digest := runDigest(t, plan, testOpts{})
 
 	var modShifts []model.Anomaly
 	for _, a := range digest.Anomalies {
@@ -123,10 +114,7 @@ func TestRepetitionMigrationFixture(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	digest, err := Analyze(plan, Options{})
-	if err != nil {
-		t.Fatalf("analyze: %v", err)
-	}
+	digest := runDigest(t, plan, testOpts{})
 
 	var repAnoms []model.Anomaly
 	for _, a := range digest.Anomalies {
@@ -183,10 +171,7 @@ func TestFormat10EmptyActionReasonShiftFallback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	digest, err := Analyze(plan, Options{})
-	if err != nil {
-		t.Fatalf("analyze: %v", err)
-	}
+	digest := runDigest(t, plan, testOpts{})
 	found := false
 	for _, a := range digest.Anomalies {
 		if a.Code == model.AnomalyCountIndexShift && a.Address == "module.net.aws_subnet.s" {
@@ -271,10 +256,7 @@ func TestUnmappedRenameDetectionConflictAndBucketingGuard(t *testing.T) {
 		},
 	}
 
-	digest, err := Analyze(plan, Options{})
-	if err != nil {
-		t.Fatalf("analyze: %v", err)
-	}
+	digest := runDigest(t, plan, testOpts{})
 
 	var renames []model.Anomaly
 	for _, a := range digest.Anomalies {
@@ -313,10 +295,7 @@ func TestUnmappedRenameDetectionConflictAndBucketingGuard(t *testing.T) {
 		)
 	}
 	bigPlan := &Plan{FormatVersion: "1.2", TerraformVersion: "1.9.8", ResourceChanges: bigChanges}
-	bigDigest, err := Analyze(bigPlan, Options{})
-	if err != nil {
-		t.Fatalf("analyze large rename group: %v", err)
-	}
+	bigDigest := runDigest(t, bigPlan, testOpts{})
 	renameCount := 0
 	for _, a := range bigDigest.Anomalies {
 		if a.Code == model.AnomalyPossibleMissingMovedBlock {
@@ -341,10 +320,7 @@ func TestShiftAndRepetitionFixturesDeterministicSHA256(t *testing.T) {
 			if err != nil {
 				t.Fatalf("parse %s: %v", f, err)
 			}
-			d, err := Analyze(p, Options{})
-			if err != nil {
-				t.Fatalf("analyze %s: %v", f, err)
-			}
+			d := runDigest(t, p, testOpts{})
 			out, err := render.JSON(d)
 			if err != nil {
 				t.Fatalf("render %s: %v", f, err)

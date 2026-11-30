@@ -1,6 +1,6 @@
 # anydiff Configuration & CLI Reference
 
-This document is the complete reference for `.anydiff.yaml` configuration fields, built-in defaults, `type: expr` and `type: exec` hook definitions (including `set_meta` and `meta` propagation), and CLI subcommands/flags.
+This document is the complete reference for `.anydiff.yaml` configuration fields, built-in defaults, `rules:` definitions, `type: expr` and `type: exec` hook definitions (including `set_meta` and `meta` propagation), and CLI subcommands/flags.
 
 - For the exact JSON `data` schemas passed to hooks and per-adapter `changes` / `stats` fields, see [Hook & Data Schema Reference](hook-data-reference.md).
 - For all 26 built-in anomaly codes, see [Anomaly Codes & Rule Catalog](anomaly-codes.md).
@@ -12,6 +12,7 @@ This document is the complete reference for `.anydiff.yaml` configuration fields
 `anydiff` only loads a config file when explicitly passed via `--config` / `-c` (there is no implicit auto-discovery).
 
 **Precedence (highest to lowest):**
+
 1. Explicit CLI flags (`--collapse-threshold`, `--max-diff-bytes`, `--max-output-bytes`)
 2. `.anydiff.yaml` passed via `-c` / `--config`
 3. Built-in defaults
@@ -61,11 +62,13 @@ risk_tiers:
   network:
     - custom_gateway_*
 
+builtin_detectors: true
+
+rules: []
+
 hooks:
   pre_classify: []
   post_classify: []
-  pre_analyze: []
-  post_analyze: []
   pre_render: []
   post_render: []
 ```
@@ -94,7 +97,7 @@ hooks:
 
 | Field | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `anomalies.disabled` | `string[]` | `[]` | Anomaly codes to suppress (case-insensitive, normalized to uppercase). Applies to both built-in detectors and hooks running before policy finalization. |
+| `anomalies.disabled` | `string[]` | `[]` | Anomaly codes to suppress (case-insensitive, normalized to uppercase). Applies to both built-in detectors and `rules:`. |
 | `anomalies.severity_overrides` | `map[string]Severity` | `{}` | Map of anomaly code to `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`. |
 
 ### 2.4 `identity_fields`
@@ -137,17 +140,71 @@ Glob patterns (`*` wildcard) classifying resource types/kinds into risk tiers. E
 
 *(For `anydiff k8s`, built-in Kind classifications such as `StatefulSet`, `Secret`, `ClusterRole`, `Ingress` are combined with `risk_tiers` globs. For `anydiff repo`, risk tiers are derived from file path categories unless overridden by `pre_classify` hooks.)*
 
+### 2.8 `builtin_detectors`
+
+| Field | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `builtin_detectors` | `bool` | `true` | Runs the 26 built-in detectors. Set `false` so only `rules:` run. To turn off individual codes, use `anomalies.disabled`. |
+
+### 2.9 Top-Level `rules`
+
+Rules raise anomalies in the `detect` stage. They run after the built-in detectors, in declaration order, and only for the matching adapter. See [Writing Rules](user-guide.md#5-writing-rules-rules) for a walkthrough.
+
+| Field | Type | Required | Default | Description |
+| :--- | :--- | :---: | :--- | :--- |
+| `name` | `string` | **Yes** | — | Unique rule name. Used in diagnostics and as glossary `source: "rule:<name>"`. |
+| `adapter` | `string` | No | `""` (all adapters) | `tf` / `terraform`, `k8s` / `kubernetes`, or `repo`. |
+| `type` | `string` | No | `"expr"` | `"expr"` (sandboxed, always runs) or `"exec"` (subprocess, needs `--enable-hooks`). |
+| `when` | `string` | `expr` only | — | Boolean [`expr-lang/expr`](https://expr-lang.org) expression over `{schema_version, stage, context, data, meta}`. Rejected on `exec` rules. |
+| `command` | `string[]` | `exec` only | — | Executable and arguments (no shell). Rejected on `expr` rules. |
+| `timeout` | `duration` | No | `"5s"` | `exec` only. Go duration string, `> 0`. |
+| `env` | `map[string]string` | No | `{}` | `exec` only. Extra environment variables. |
+| `on_error` | `string` | No | `"fail"` | `"fail"` (exit `1`), `"warn"` (log to `stderr`, raise nothing), or `"ignore"`. |
+| `code` | `string` | `expr` only | — | Anomaly code (normalized to uppercase). For `exec`, the default for anomalies without a code. |
+| `severity` | `string` | `expr` only | — | `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`. For `exec`, the default severity. |
+| `summary` | `string` | `expr` only | — | One-line finding summary. For `exec`, the default summary. |
+| `address` | `string` | No | `""` | Static display label (e.g. `plan.forgets`, `k8s/rbac`), not a data path. Sets `module_managed: true` if it starts with `module.`. |
+| `risk_tier` | `string` | No | `""` | `STATEFUL`, `SECURITY`, `NETWORK`, or `STANDARD`. |
+| `title` | `string` | No | `code` | Glossary title for `code`. |
+| `description` | `string` | No | `summary` | Glossary description for `code`. |
+| `recommendation` | `string` | No | `""` | Suggested remediation (also copied into the glossary entry). |
+
+Rule data (`data.digest`, `data.anomalies`) and the exec rule `stdin` / `stdout` contract are in the [Hook & Data Schema Reference](hook-data-reference.md#23-detect-stage-rules-payload).
+
+#### Example Rules
+
+```yaml
+rules:
+  - name: flag-large-k8s-deletion
+    adapter: k8s
+    when: '(data.digest.stats.delete ?? 0) >= 10'
+    code: K8S_LARGE_MANIFEST_BLAST_RADIUS
+    severity: HIGH
+    address: k8s/diff
+    title: "Large Kubernetes Deletion Blast Radius"
+    summary: "This diff deletes 10 or more Kubernetes resources."
+    recommendation: "Split the change or confirm the deletions are intended."
+
+  - name: escalate-privileged-in-prod
+    adapter: k8s
+    when: 'any(data.anomalies, {.code == "K8S_PRIVILEGED_CONTAINER"}) && any(data.digest.changes?.updated ?? [], {(.namespace ?? "") == "prod"})'
+    code: PROD_PRIVILEGED_CHANGE
+    severity: CRITICAL
+    summary: "A privileged container change touches the prod namespace."
+```
+
 ---
 
 ## 3. Hook Configuration (`hooks.<stage>[]`)
 
+Hooks transform data and integrate with other systems. They cannot raise, remove, or rewrite anomalies: a `digest` patch keeps the existing `anomalies` and `anomaly_glossary`. Use [`rules`](#29-top-level-rules) to raise anomalies and `anomalies.disabled` to suppress them.
+
 Valid `<stage>` keys (executed in this order):
+
 1. `pre_classify`
 2. `post_classify`
-3. `pre_analyze`
-4. `post_analyze`
-5. `pre_render`
-6. `post_render`
+3. `pre_render`
+4. `post_render`
 
 Within each stage, `.anydiff.yaml` hooks matching the active adapter execute first in declaration order, followed by ad-hoc CLI `--hook <stage>=<command>` hooks in flag order.
 
@@ -155,48 +212,35 @@ Within each stage, `.anydiff.yaml` hooks matching the active adapter execute fir
 
 | Field | Type | Required | Default | Description |
 | :--- | :--- | :---: | :--- | :--- |
-| `name` | `string` | No | `<stage>[<index>]` | Identifier used in diagnostics, error messages, and glossary `source: "hook:<name>"`. |
+| `name` | `string` | No | `<stage>[<index>]` | Identifier used in diagnostics and error messages. |
 | `adapter` | `string` | No | `""` (all adapters) | Restricts the hook to one adapter: `tf` / `terraform`, `k8s` / `kubernetes`, or `repo`. |
-| `type` | `string` | **Yes** | — | `"expr"` (sandboxed in-process rule) or `"exec"` (external subprocess). |
+| `type` | `string` | **Yes** | — | `"expr"` (sandboxed in-process expression) or `"exec"` (external subprocess). |
 | `on_error` | `string` | No | `"fail"` | Error policy on runtime, timeout, or response-decode errors: `"fail"` (abort pipeline, exit `1`), `"warn"` (log to `stderr` and continue), or `"ignore"` (silently continue). Does **not** suppress an explicit `action: "abort"`. |
 
 ---
 
 ### 3.2 `type: expr` Fields
 
-Sandboxed in-process rules compiled with [`expr-lang/expr`](https://expr-lang.org) (`expr.AsBool()`, `expr.AllowUndefinedVariables()`). They always execute without needing `--enable-hooks`.
+Sandboxed in-process expressions compiled with [`expr-lang/expr`](https://expr-lang.org) (`expr.AsBool()`, `expr.AllowUndefinedVariables()`). They always execute without needing `--enable-hooks`.
 
 | Field | Type | Required | Default | Description |
 | :--- | :--- | :---: | :--- | :--- |
 | `when` | `string` | **Yes** | — | Boolean expression evaluated against `{schema_version, stage, context, data, meta}`. If `false`, the hook returns `{action: "continue"}` with no side effects. |
 | `action` | `string` | No | `"continue"` | Action when `when` evaluates to `true`: `"continue"` or `"abort"`. |
 | `message` | `string` | No | `""` | Human-readable error message printed to `stderr` when `action: "abort"` triggers. |
-| `emit_anomaly` | `object` | No | `nil` | Static anomaly emitted into `Digest.Anomalies` when `when` is `true` (see table below). |
 | `set_meta` | `map[string]any` | No | `nil` | Key-value pairs shallow-merged into shared pipeline `meta` when `when` is `true` (see Section 4). |
 
 **Disallowed / unused on `type: expr`:**
+
 - `command`: rejected with a config validation error.
 - `timeout`, `env`: parsed if present but unused (in-process evaluation).
 - `response.data`: `type: expr` hooks cannot mutate stage `data` (use `type: exec` for `data` mutations).
 
-#### `emit_anomaly` Fields (`type: expr`)
-
-| Field | Type | Required | Description |
-| :--- | :--- | :---: | :--- |
-| `code` | `string` | **Yes** | Anomaly code (normalized to uppercase). |
-| `severity` | `string` | **Yes** | `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`. |
-| `summary` | `string` | **Yes** | One-line finding summary. |
-| `address` | `string` | No | Static display label or address (e.g. `plan.forgets`, `k8s/rbac`, `.anydiff.yaml`). Automatically sets `module_managed: true` if it starts with `module.`. |
-| `risk_tier` | `string` | No | Optional `STATEFUL`, `SECURITY`, `NETWORK`, or `STANDARD`. |
-| `title` | `string` | No | Short glossary title. If `title` or `description` is set, an `anomaly_glossary` entry is automatically registered with `source: "hook:<name>"` (`title` falls back to `code`; `description` falls back to `summary`). |
-| `description` | `string` | No | Detailed explanation rendered in `anomaly_glossary` / `### Anomaly Glossary`. |
-| `recommendation` | `string` | No | Suggested remediation action (also copied into the auto-registered glossary descriptor). |
-
-#### Example `type: expr` Hooks (Using `set_meta`, `emit_anomaly`, and `action: abort`)
+#### Example `type: expr` Hooks (Using `set_meta` and `action: abort`)
 
 ```yaml
 hooks:
-  pre_analyze:
+  post_classify:
     - name: tag-prod-k8s-change
       adapter: k8s
       type: expr
@@ -205,7 +249,7 @@ hooks:
         touches_prod: true
         required_approver: platform-sre
 
-  post_analyze:
+  pre_render:
     - name: block-prod-critical-anomalies
       adapter: k8s
       type: expr
@@ -229,8 +273,9 @@ External executable hooks communicating via `HookRequest` JSON on `stdin` and `H
 | `env` | `map[string]string` | No | `{}` | Extra environment variables appended (in sorted key order) on top of the current process environment. |
 
 **Disallowed / dynamic on `type: exec`:**
+
 - `when`: rejected with a config validation error.
-- `action`, `message`, `emit_anomaly`, `set_meta`: not configured statically in YAML for `exec` hooks. Instead, the executable prints a `HookResponse` JSON object to `stdout` containing any of `action`, `message`, `anomalies`, `glossary`, `data`, and `meta`. Empty `stdout` is treated as `{"action":"continue"}`.
+- `action`, `message`, `set_meta`: not configured statically in YAML for `exec` hooks. Instead, the executable prints a `HookResponse` JSON object to `stdout` containing any of `action`, `message`, `data`, and `meta`. Empty `stdout` is treated as `{"action":"continue"}`.
 
 #### Example `type: exec` Hook in `.anydiff.yaml`
 
@@ -249,6 +294,7 @@ hooks:
 #### Ad-Hoc CLI `--hook` Flag
 
 `--hook <stage>=<command>` registers a trusted `type: exec` hook without requiring `--enable-hooks`:
+
 - Repeatable; runs after `.anydiff.yaml` hooks for the same `<stage>`.
 - `<command>` is tokenized with quote-aware splitting (single quotes, double quotes, and backslash escapes; no shell unless you invoke `sh -c "..."`).
 - Defaults: `name = "cli-<stage>[<index>]"`, `timeout = 5s`, `on_error = "fail"`.
@@ -257,7 +303,7 @@ hooks:
 
 ## 4. How `meta` & `set_meta` Work
 
-`meta` is a free-form `map[string]any` shared across **all hooks and all 6 stages** of a single run:
+`meta` is a free-form `map[string]any` shared across **all hooks and all 4 hook stages** of a single run. Rules can read it (`meta.<key>`) but cannot write it:
 
 1. **Initialization:** Starts as `{}` in CLI runs (or seeded via `pipeline.Options.HookMeta` in Go library usage).
 2. **Writing:**
@@ -265,7 +311,7 @@ hooks:
    - `type: exec`: return `"meta": { ... }` in `HookResponse` JSON on `stdout`.
 3. **Merging:** Shallow top-level key merge (`meta[k] = v`). Earlier keys persist across all subsequent hooks and stages; later hooks overwrite matching keys. If a hook returns `action: "abort"`, its `meta` is not merged.
 4. **Reading:** Every hook receives a shallow clone in `req.meta` (`meta.<key>` in `type: expr`; `req["meta"]` in `type: exec`).
-5. **Scope (important):** `meta` is **internal to hook coordination** (and returned to Go callers in `pipeline.Result.Meta`). It is **not** automatically printed in CLI JSON or Markdown output. To attach custom metadata to the rendered digest itself, set `data.digest.metadata.extra` from a `type: exec` hook (rendered as `- **Context:** ...` in Markdown).
+5. **Scope (important):** `meta` is **internal to hook coordination** (and returned to Go callers in `pipeline.Result.Meta`). It is **not** automatically printed in CLI JSON, Markdown, or table output. To attach custom metadata to the rendered digest itself, set `data.digest.metadata.extra` from a `type: exec` hook (rendered as `- **Context:** ...` in Markdown).
 
 ---
 
@@ -285,29 +331,29 @@ hooks:
 | :--- | :---: | :--- | :--- |
 | `--input` | `-i` | `"-"` | Input file path (or directory for `k8s`); `"-"` reads `stdin`. |
 | `--base` | `-b` | `""` | *(`k8s` only)* Base manifest file or directory to diff against `--input`. |
-| `--format` | `-f` | `"json"` | Output format: `"json"` or `"markdown"`. |
+| `--format` | `-f` | `"json"` | Output format: `"json"`, `"markdown"`, or `"table"`. `table` is a terminal summary dashboard (header, status, stats, anomalies, glossary); use `markdown` or `json` for per-change details. |
+| `--no-color` | — | `false` | Disable colour in `table` output. Colour is on only for `-f table` when `stdout` is a terminal (TTY), `NO_COLOR` is unset or empty, and `--no-color` is not passed. JSON and Markdown never contain colour. |
 | `--config` | `-c` | `""` | Path to `.anydiff.yaml` (or a rule pack in `rules/`). |
 | `--filter` | — | `""` | Boundary-aware prefix filter (resource address, namespace/kind, or file path). |
 | `--collapse-threshold` | — | `5` | Collapse repetitive identical changes at or above N (`0` disables). Overrides `thresholds.collapse_count`. |
 | `--max-diff-bytes` | — | `4096` | Max serialized bytes per resource diff (`0` = unlimited). Overrides `thresholds.max_diff_bytes`. |
-| `--max-output-bytes` | — | `0` | Global output byte cap (`0` = unlimited). Overrides `thresholds.max_output_bytes`. |
+| `--max-output-bytes` | — | `0` | Global output byte cap (`0` = unlimited). Overrides `thresholds.max_output_bytes`. Does not apply to `-f table`, which is already a short summary. |
 | `--verbose-diffs` | — | `false` | Include full before/after values for `STANDARD` updates and formatting-only diffs. |
 | `--fail-on` | — | `""` | Exit with code `2` if any anomaly meets or exceeds `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`. |
-| `--enable-hooks` | — | `false` | Required opt-in flag to execute `type: exec` hooks declared in `.anydiff.yaml`. |
+| `--enable-hooks` | — | `false` | Required opt-in flag to execute `type: exec` hooks and rules declared in `.anydiff.yaml`. |
 | `--hook` | — | `[]` | Repeatable ad-hoc trusted `exec` hook in `<stage>=<command>` form. |
 
 ### CLI Usage Notes
 
 - **No positional file arguments:** Passing a bare filename (e.g. `anydiff tf plan.json`) exits with code `1`. Always use `-i`/`--input` or pipe via `stdin`.
 - **Single `-c` / `--config` file:** `-c` accepts one file path (not repeatable). To combine rules from `rules/*.yaml` with your own `.anydiff.yaml`, merge the entries into a single config file.
-- **`post_render` anomalies and `stdout`:** Anomalies emitted by a `post_render` hook still pass through `anomalies.disabled` / `severity_overrides` and can trigger exit code `2` under `--fail-on`, but `stdout` is **not** automatically re-rendered unless the hook also returns an updated `data.output`.
 
 ### Exit Codes
 
 | Code | Meaning |
 | :---: | :--- |
 | `0` | Success (including valid input with anomalies when `--fail-on` is unset or not breached). |
-| `1` | CLI flag, config, parse, runtime, or hook error / `action: "abort"`. |
+| `1` | CLI flag, config, parse, runtime, hook, or rule error / `action: "abort"`. |
 | `2` | Analysis succeeded (`stdout` populated) and at least one anomaly met or exceeded `--fail-on`. |
 
 ---
@@ -317,7 +363,7 @@ hooks:
 ### 6.1 Shared Behaviors Across Adapters
 
 - **`STANDARD` updates omit `diff` by default (`tf` & `k8s`):** In-place updates on `STANDARD`-tier resources emit only `changed_keys` (no before/after `diff` object) unless `--verbose-diffs` is passed. `STATEFUL`, `SECURITY`, and `NETWORK` updates always include `diff` (bounded by `--max-diff-bytes`).
-- **Collapsing (`--collapse-threshold`, default `5`):** Repetitive non-anomalous entries sharing the same group key collapse into one summary entry (`collapsed: true`, `count`, up to 2 `sample_addresses`/`sample_paths`). Items referenced by any anomaly (including `pre_analyze` hook anomalies) or `STATEFUL` items never collapse:
+- **Collapsing (`--collapse-threshold`, default `5`):** Repetitive non-anomalous entries sharing the same group key collapse into one summary entry (`collapsed: true`, `count`, up to 2 `sample_addresses`/`sample_paths`). Items referenced by any anomaly (including `rules:` anomalies) or `STATEFUL` items never collapse:
   - **`tf`:** Collapses `existing_module_additions` and `updates` for `STANDARD`/`NETWORK`/`SECURITY`; collapses `pure_removals` for `STANDARD` only. `replacements`, `forgets`, `standalone_root`, and `imports` never collapse.
   - **`k8s`:** Collapses `inspected`, `created`, `updated`, and `deleted` for `STANDARD`/`NETWORK`/`SECURITY` (never `STATEFUL`).
   - **`repo`:** Collapses `files` in the same directory + category + status for `STANDARD` only.

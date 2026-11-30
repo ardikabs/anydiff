@@ -147,6 +147,7 @@ type Anomaly struct {
 // Metadata contains adapter version, redaction count, and budget truncation state.
 type Metadata struct {
 	Adapter             string         `json:"adapter"`
+	Tool                string         `json:"tool"`
 	ToolVersion         string         `json:"tool_version"`
 	FormatVersion       string         `json:"format_version"`
 	AnalyzerVersion     string         `json:"analyzer_version"`

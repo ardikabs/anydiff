@@ -1,0 +1,73 @@
+anydiff Summary · terraform
+
+ ● CHANGES DETECTED   5 anomalies · highest CRITICAL
+
+Tool terraform 1.9.8 · Format 1.2 · Analyzer 0.1.0
+
+╭────────────────────────────────────────────────────────────╮
+│ create │ delete │ drift │ moved │ total_evaluated │ update │
+│ ────────────────────────────────────────────────────────── │
+│     20 │      1 │     1 │     1 │              23 │      1 │
+╰────────────────────────────────────────────────────────────╯
+
+Anomalies (5) · 1 CRITICAL · 2 HIGH · 2 MEDIUM
+╭───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ SEVERITY │ CODE                        │ ADDRESS                             │ TIER     │ SUMMARY                             │
+│ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ CRITICAL │ DESTRUCTIVE_STATEFUL_CHANGE │ module.legacy.aws_s3_bucket.retired │ STATEFUL │ Stateful resource                   │
+│          │                             │                                     │          │ module.legacy.aws_s3_bucket.retired │
+│          │                             │                                     │          │ is scheduled for permanent          │
+│          │                             │                                     │          │ destruction.                        │
+│ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ HIGH     │ FAILED_CHECK                │ check.tls_cert_expiry               │          │ Terraform check                     │
+│          │                             │                                     │          │ check.tls_cert_expiry reported      │
+│          │                             │                                     │          │ status "fail".                      │
+│ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ HIGH     │ OUT_OF_BAND_DRIFT           │ module.app.aws_security_group.web   │ SECURITY │ Out-of-band drift detected on       │
+│          │                             │                                     │          │ module.app.aws_security_group.web.  │
+│ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ MEDIUM   │ MOVED_WITH_MUTATION         │ module.app.aws_instance.api         │ STANDARD │ Resource moved from                 │
+│          │                             │                                     │          │ module.app.aws_instance.web to      │
+│          │                             │                                     │          │ module.app.aws_instance.api with    │
+│          │                             │                                     │          │ accompanying state/attribute        │
+│          │                             │                                     │          │ changes.                            │
+│ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ MEDIUM   │ BREAKING_OUTPUT_CHANGE      │ output.legacy_endpoint              │          │ Root output "legacy_endpoint" is    │
+│          │                             │                                     │          │ being deleted.                      │
+╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Anomaly Glossary (5)
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ CODE                        │ TITLE                │ SOURCE  │ DESCRIPTION                    │ RECOMMENDATION                 │
+│ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ DESTRUCTIVE_STATEFUL_CHANGE │ Destructive Stateful │ builtin │ A stateful resource (database, │ Verify backups, lifecycle      │
+│                             │ Change               │         │ storage bucket, disk, or       │ prevent_destroy, or moved      │
+│                             │                      │         │ encryption key) is scheduled   │ blocks before applying.        │
+│                             │                      │         │ for permanent deletion or      │                                │
+│                             │                      │         │ replacement, risking data loss │                                │
+│                             │                      │         │ or service disruption.         │                                │
+│ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ FAILED_CHECK                │ Failed Condition     │ builtin │ A Terraform check block,       │ Resolve the failing check      │
+│                             │ Check                │         │ precondition, or postcondition │ condition before applying.     │
+│                             │                      │         │ evaluated to fail or error     │                                │
+│                             │                      │         │ during planning.               │                                │
+│ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ OUT_OF_BAND_DRIFT           │ Out-of-Band Drift    │ builtin │ Live cloud infrastructure      │ Review external console/API    │
+│                             │                      │         │ differs from the prior         │ changes before reconciling     │
+│                             │                      │         │ Terraform state due to changes │ state.                         │
+│                             │                      │         │ made outside Terraform.        │                                │
+│ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ BREAKING_OUTPUT_CHANGE      │ Breaking Output      │ builtin │ A root module output is being  │ Verify no downstream           │
+│                             │ Change               │         │ deleted, which can break       │ workspaces consume this output │
+│                             │                      │         │ downstream workspaces reading  │ via terraform_remote_state.    │
+│                             │                      │         │ it via terraform_remote_state. │                                │
+│ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ MOVED_WITH_MUTATION         │ Moved Resource With  │ builtin │ A resource addressed via a     │ Verify that attribute          │
+│                             │ Mutation             │         │ moved block also undergoes an  │ mutations or replacements      │
+│                             │                      │         │ update, replacement, or        │ accompanying this moved block  │
+│                             │                      │         │ deletion in the same plan      │ are intentional.               │
+│                             │                      │         │ rather than a pure state-only  │                                │
+│                             │                      │         │ rename.                        │                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Details: re-run with -f markdown or -f json for per-change details and evidence.

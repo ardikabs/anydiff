@@ -1,6 +1,7 @@
 package terraform
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/ardikabs/anydiff/internal/pipeline"
 	"github.com/ardikabs/anydiff/internal/redact"
 	"github.com/ardikabs/anydiff/internal/render"
 	"github.com/ardikabs/anydiff/pkg/config"
@@ -21,10 +23,7 @@ func TestSensitiveRedactionFixture(t *testing.T) {
 		t.Fatalf("parse fixture: %v", err)
 	}
 
-	digest, err := Analyze(plan, Options{})
-	if err != nil {
-		t.Fatalf("analyze fixture: %v", err)
-	}
+	digest := runDigest(t, plan, testOpts{})
 
 	outBytes, err := render.JSON(digest)
 	if err != nil {
@@ -106,10 +105,7 @@ func TestFreshVsExistingModuleFixture(t *testing.T) {
 		t.Fatalf("parse fixture: %v", err)
 	}
 
-	digest, err := Analyze(plan, Options{})
-	if err != nil {
-		t.Fatalf("analyze fixture: %v", err)
-	}
+	digest := runDigest(t, plan, testOpts{})
 	tc := model.TerraformChangesFromDigest(digest)
 
 	if len(tc.Creations.FreshModules) != 2 {
@@ -176,10 +172,7 @@ func TestImportAndForgetFixture(t *testing.T) {
 		t.Fatalf("parse fixture: %v", err)
 	}
 
-	digest, err := Analyze(plan, Options{})
-	if err != nil {
-		t.Fatalf("analyze fixture: %v", err)
-	}
+	digest := runDigest(t, plan, testOpts{})
 	tc := model.TerraformChangesFromDigest(digest)
 
 	if digest.Stats[model.StatTotalEvaluated] != 8 {
@@ -336,10 +329,7 @@ func TestImportsAllActionsMovesChecksOutputsAndDeterminism(t *testing.T) {
 		if err != nil {
 			t.Fatalf("parse: %v", err)
 		}
-		digest, err := Analyze(plan, Options{})
-		if err != nil {
-			t.Fatalf("analyze: %v", err)
-		}
+		digest := runDigest(t, plan, testOpts{})
 		out, err := render.JSON(digest)
 		if err != nil {
 			t.Fatalf("render: %v", err)
@@ -383,10 +373,7 @@ func TestDiffTruncationUTF8Safe(t *testing.T) {
 		},
 	}
 
-	digest, err := Analyze(plan, Options{Config: cfg})
-	if err != nil {
-		t.Fatalf("analyze: %v", err)
-	}
+	digest := runDigest(t, plan, testOpts{Config: cfg})
 	tc := model.TerraformChangesFromDigest(digest)
 	if len(tc.Updates) != 1 || !tc.Updates[0].DiffTruncated {
 		t.Fatalf("expected DiffTruncated=true, got %+v", tc.Updates)
@@ -466,11 +453,11 @@ func BenchmarkTerraform50MBPlan(b *testing.B) {
 		if err != nil {
 			b.Fatalf("parse: %v", err)
 		}
-		digest, err := Analyze(plan, Options{})
+		res, err := pipeline.Execute(context.Background(), plan, pipeline.Options{Adapter: Adapter{}, Format: "json"})
 		if err != nil {
 			b.Fatalf("analyze: %v", err)
 		}
-		if _, err := render.JSON(digest); err != nil {
+		if _, err := render.JSON(res.Digest); err != nil {
 			b.Fatalf("render: %v", err)
 		}
 	}
@@ -481,10 +468,7 @@ func TestAttrDiffAndJSONDiffRoundTripLossless(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse sensitive: %v", err)
 	}
-	origDigest, err := Analyze(plan, Options{})
-	if err != nil {
-		t.Fatalf("analyze: %v", err)
-	}
+	origDigest := runDigest(t, plan, testOpts{})
 	b, err := json.Marshal(origDigest)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
@@ -509,10 +493,7 @@ func TestAttrDiffAndJSONDiffRoundTripLossless(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse policy: %v", err)
 	}
-	d2, err := Analyze(p2, Options{})
-	if err != nil {
-		t.Fatalf("analyze policy: %v", err)
-	}
+	d2 := runDigest(t, p2, testOpts{})
 	jb1, _ := json.Marshal(d2)
 	var rt2 model.Digest
 	if err := json.Unmarshal(jb1, &rt2); err != nil {
@@ -543,10 +524,7 @@ func TestTriggeredGlossaryWithoutHooks(t *testing.T) {
 			},
 		},
 	}
-	cleanDigest, err := Analyze(cleanPlan, Options{})
-	if err != nil {
-		t.Fatalf("Analyze clean: %v", err)
-	}
+	cleanDigest := runDigest(t, cleanPlan, testOpts{})
 	if cleanDigest.AnomalyGlossary != nil {
 		t.Fatalf("expected nil AnomalyGlossary on clean plan, got %+v", cleanDigest.AnomalyGlossary)
 	}
@@ -560,10 +538,7 @@ func TestTriggeredGlossaryWithoutHooks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse sensitive: %v", err)
 	}
-	sensDigest, err := Analyze(sensPlan, Options{})
-	if err != nil {
-		t.Fatalf("analyze sensitive: %v", err)
-	}
+	sensDigest := runDigest(t, sensPlan, testOpts{})
 	if len(sensDigest.AnomalyGlossary) != 1 {
 		t.Fatalf("expected strictly 1 triggered glossary entry, got %+v", sensDigest.AnomalyGlossary)
 	}

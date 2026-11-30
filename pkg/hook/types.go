@@ -14,25 +14,25 @@ import (
 // SchemaVersion identifies the HookRequest/HookResponse JSON envelope version.
 const SchemaVersion = "1"
 
-// Stage identifies one of the 6 post-redaction hook execution points.
+// Stage identifies one of the 4 post-redaction hook execution points.
 type Stage string
 
 const (
 	StagePreClassify  Stage = "pre_classify"
 	StagePostClassify Stage = "post_classify"
-	StagePreAnalyze   Stage = "pre_analyze"
-	StagePostAnalyze  Stage = "post_analyze"
 	StagePreRender    Stage = "pre_render"
 	StagePostRender   Stage = "post_render"
+
+	// StageDetect labels requests sent to config rules during the detect stage.
+	// It is not a hook stage, so AllStages and ParseStage do not include it.
+	StageDetect Stage = "detect"
 )
 
-// AllStages returns the 6 pipeline stages in deterministic execution order.
+// AllStages returns the 4 hook stages in deterministic execution order.
 func AllStages() []Stage {
 	return []Stage{
 		StagePreClassify,
 		StagePostClassify,
-		StagePreAnalyze,
-		StagePostAnalyze,
 		StagePreRender,
 		StagePostRender,
 	}
@@ -45,10 +45,6 @@ func ParseStage(s string) (Stage, bool) {
 		return StagePreClassify, true
 	case StagePostClassify:
 		return StagePostClassify, true
-	case StagePreAnalyze:
-		return StagePreAnalyze, true
-	case StagePostAnalyze:
-		return StagePostAnalyze, true
 	case StagePreRender:
 		return StagePreRender, true
 	case StagePostRender:
@@ -62,6 +58,7 @@ func ParseStage(s string) (Stage, bool) {
 type HookContext struct {
 	Adapter         string `json:"adapter"`
 	InputHash       string `json:"input_hash"`
+	Tool            string `json:"tool"`
 	ToolVersion     string `json:"tool_version"`
 	FormatVersion   string `json:"format_version"`
 	AnalyzerVersion string `json:"analyzer_version"`
@@ -83,12 +80,10 @@ type HookRequest struct {
 
 // HookResponse is the unified JSON response returned by hooks.
 type HookResponse struct {
-	Action    string                             `json:"action"`
-	Message   string                             `json:"message,omitempty"`
-	Anomalies []model.Anomaly                    `json:"anomalies,omitempty"`
-	Glossary  map[string]model.AnomalyDescriptor `json:"glossary,omitempty"`
-	Data      any                                `json:"data,omitempty"`
-	Meta      map[string]any                     `json:"meta,omitempty"`
+	Action  string         `json:"action"`
+	Message string         `json:"message,omitempty"`
+	Data    any            `json:"data,omitempty"`
+	Meta    map[string]any `json:"meta,omitempty"`
 }
 
 // HookFunc executes a single hook invocation against a HookRequest.
@@ -150,30 +145,22 @@ type PreClassifyData struct {
 	Extra             map[string]any                `json:"extra,omitempty"`
 }
 
-// PostClassifyData is the stage 2 payload right after classification.
+// PostClassifyData is the stage 2 payload right after classification, before
+// anomaly detection. ExcludedFromHeuristics lists addresses the cross-resource
+// detectors must skip.
 type PostClassifyData struct {
-	Digest *model.Digest `json:"digest"`
-}
-
-// PreAnalyzeData is the stage 3 payload right before cross-resource heuristics.
-type PreAnalyzeData struct {
 	Digest                 *model.Digest `json:"digest"`
 	ExcludedFromHeuristics []string      `json:"excluded_from_heuristics,omitempty"`
 }
 
-// PostAnalyzeData is the stage 4 payload after heuristics, policy, collapsing, and filtering.
-type PostAnalyzeData struct {
-	Digest *model.Digest `json:"digest"`
-}
-
-// PreRenderData is the stage 5 payload right before budget trimming and rendering.
+// PreRenderData is the stage 3 payload right before budget trimming and rendering.
 type PreRenderData struct {
 	Digest         *model.Digest `json:"digest"`
 	Format         string        `json:"format"`
 	MaxOutputBytes int           `json:"max_output_bytes"`
 }
 
-// PostRenderData is the stage 6 payload containing the rendered output and exit code.
+// PostRenderData is the stage 4 payload containing the rendered output and exit code.
 type PostRenderData struct {
 	Output    string `json:"output"`
 	Format    string `json:"format"`
@@ -300,7 +287,7 @@ func DecodeData(data any, target any) (bool, error) {
 	return true, nil
 }
 
-// NormalizeAnomalies validates and normalizes anomalies emitted by hooks.
+// NormalizeAnomalies validates and normalizes anomalies emitted by rules.
 func NormalizeAnomalies(anoms []model.Anomaly) ([]model.Anomaly, error) {
 	if len(anoms) == 0 {
 		return nil, nil
@@ -309,17 +296,17 @@ func NormalizeAnomalies(anoms []model.Anomaly) ([]model.Anomaly, error) {
 	for i, a := range anoms {
 		code := strings.ToUpper(strings.TrimSpace(a.Code))
 		if code == "" {
-			return nil, fmt.Errorf("hook anomaly[%d]: code is required", i)
+			return nil, fmt.Errorf("anomaly[%d]: code is required", i)
 		}
 		sev, ok := model.ParseSeverity(string(a.Severity))
 		if !ok {
-			return nil, fmt.Errorf("hook anomaly[%d] (%s): invalid severity %q", i, code, a.Severity)
+			return nil, fmt.Errorf("anomaly[%d] (%s): invalid severity %q", i, code, a.Severity)
 		}
 		tier := a.RiskTier
 		if strings.TrimSpace(string(tier)) != "" {
 			parsedTier, okTier := model.ParseRiskTier(string(tier))
 			if !okTier {
-				return nil, fmt.Errorf("hook anomaly[%d] (%s): invalid risk_tier %q", i, code, tier)
+				return nil, fmt.Errorf("anomaly[%d] (%s): invalid risk_tier %q", i, code, tier)
 			}
 			tier = parsedTier
 		}
@@ -334,10 +321,10 @@ func NormalizeAnomalies(anoms []model.Anomaly) ([]model.Anomaly, error) {
 	return out, nil
 }
 
-// NormalizeGlossary normalizes hook-provided anomaly glossary descriptors,
-// filling Code from the map key, defaulting Source to "hook:<hookName>",
-// and validating optional DefaultSeverity.
-func NormalizeGlossary(raw map[string]model.AnomalyDescriptor, hookName string) (map[string]model.AnomalyDescriptor, error) {
+// NormalizeGlossary normalizes rule-provided anomaly glossary descriptors,
+// filling Code from the map key, defaulting an empty Source to source
+// (for example "rule:<name>"), and validating optional DefaultSeverity.
+func NormalizeGlossary(raw map[string]model.AnomalyDescriptor, source string) (map[string]model.AnomalyDescriptor, error) {
 	if len(raw) == 0 {
 		return nil, nil
 	}
@@ -348,18 +335,18 @@ func NormalizeGlossary(raw map[string]model.AnomalyDescriptor, hookName string) 
 			code = strings.ToUpper(strings.TrimSpace(desc.Code))
 		}
 		if code == "" {
-			return nil, fmt.Errorf("hook %q glossary entry has empty code", hookName)
+			return nil, fmt.Errorf("%s: glossary entry has empty code", source)
 		}
 		desc.Code = code
 		if strings.TrimSpace(string(desc.DefaultSeverity)) != "" {
 			sev, ok := model.ParseSeverity(string(desc.DefaultSeverity))
 			if !ok {
-				return nil, fmt.Errorf("hook %q glossary %s: invalid default_severity %q", hookName, code, desc.DefaultSeverity)
+				return nil, fmt.Errorf("%s: glossary %s: invalid default_severity %q", source, code, desc.DefaultSeverity)
 			}
 			desc.DefaultSeverity = sev
 		}
-		if strings.TrimSpace(desc.Source) == "" && hookName != "" {
-			desc.Source = "hook:" + hookName
+		if strings.TrimSpace(desc.Source) == "" {
+			desc.Source = source
 		}
 		out[code] = desc
 	}

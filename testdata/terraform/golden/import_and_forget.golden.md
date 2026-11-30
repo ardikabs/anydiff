@@ -1,6 +1,6 @@
 # anydiff Summary (terraform)
 
-- **Tool:** `1.10.2` | **Format:** `1.2` | **Analyzer:** `0.1.0`
+- **Tool:** `terraform 1.10.2` | **Format:** `1.2` | **Analyzer:** `0.1.0`
 - **Status:** Changes detected.
 
 | create | delete | drift | forget | formatting_only_skipped | import | moved | no_op_skipped | replace | total_evaluated | update |

@@ -1,0 +1,59 @@
+anydiff Summary · kubernetes
+
+ ● CHANGES DETECTED   3 anomalies · highest CRITICAL
+
+Tool kubernetes · Format yaml/v1 · Analyzer 0.1.0 · Redacted fields 3
+
+╭────────────────────────────────────────────────────────────╮
+│ create │ delete │ no_op_skipped │ total_evaluated │ update │
+│ ────────────────────────────────────────────────────────── │
+│      6 │      2 │             1 │              12 │      3 │
+╰────────────────────────────────────────────────────────────╯
+
+Anomalies (3) · 3 CRITICAL
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ SEVERITY │ CODE                          │ ADDRESS                           │ TIER     │ SUMMARY                              │
+│ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ CRITICAL │ K8S_IMMUTABLE_FIELD_CHANGE    │ apps/v1/Deployment/prod/api       │ STANDARD │ Deployment                           │
+│          │                               │                                   │          │ apps/v1/Deployment/prod/api modifies │
+│          │                               │                                   │          │ immutable field(s): spec.selector.   │
+│ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ CRITICAL │ K8S_STATEFUL_WORKLOAD_REMOVAL │ apps/v1/StatefulSet/prod/postgres │ STATEFUL │ Stateful resource                    │
+│          │                               │                                   │          │ apps/v1/StatefulSet/prod/postgres    │
+│          │                               │                                   │          │ (StatefulSet) is removed in target   │
+│          │                               │                                   │          │ manifests.                           │
+│ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ CRITICAL │ K8S_STATEFUL_WORKLOAD_REMOVAL │ v1/PersistentVolumeClaim/prod/    │ STATEFUL │ Stateful resource                    │
+│          │                               │ postgres-data                     │          │ v1/PersistentVolumeClaim/prod/       │
+│          │                               │                                   │          │ postgres-data                        │
+│          │                               │                                   │          │ (PersistentVolumeClaim) is removed   │
+│          │                               │                                   │          │ in target manifests.                 │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Anomaly Glossary (2)
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ CODE                          │ TITLE                │ SOURCE  │ DESCRIPTION                    │ RECOMMENDATION                 │
+│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ K8S_IMMUTABLE_FIELD_CHANGE    │ Immutable Field      │ builtin │ An updated Kubernetes manifest │ Revert immutable field edits   │
+│                               │ Change               │         │ modifies an immutable field    │ or plan a controlled           │
+│                               │                      │         │ (such as spec.selector,        │ replacement/migration (for     │
+│                               │                      │         │ StatefulSet                    │ example, blue-green deployment │
+│                               │                      │         │ volumeClaimTemplates, Service  │ or orphan+recreate).           │
+│                               │                      │         │ clusterIP, PVC                 │                                │
+│                               │                      │         │ storageClassName/accessModes,  │                                │
+│                               │                      │         │ or Job template), which        │                                │
+│                               │                      │         │ Kubernetes API server          │                                │
+│                               │                      │         │ admission will reject unless   │                                │
+│                               │                      │         │ the resource is recreated.     │                                │
+│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ K8S_STATEFUL_WORKLOAD_REMOVAL │ Stateful Workload or │ builtin │ A StatefulSet,                 │ Verify persistent backups,     │
+│                               │ Namespace Removal    │         │ PersistentVolumeClaim,         │ reclaim policies, and          │
+│                               │                      │         │ PersistentVolume, Namespace,   │ downstream dependents before   │
+│                               │                      │         │ or CustomResourceDefinition is │ deleting stateful Kubernetes   │
+│                               │                      │         │ absent from the target         │ resources.                     │
+│                               │                      │         │ manifests and scheduled for    │                                │
+│                               │                      │         │ deletion, risking data loss or │                                │
+│                               │                      │         │ cascading teardown.            │                                │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Details: re-run with -f markdown or -f json for per-change details and evidence.

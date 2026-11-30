@@ -6,15 +6,15 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/ardikabs/anydiff/internal/detector"
 	"github.com/ardikabs/anydiff/internal/pipeline"
 	"github.com/ardikabs/anydiff/pkg/config"
+	"github.com/ardikabs/anydiff/pkg/detector"
 	"github.com/ardikabs/anydiff/pkg/hook"
 	"github.com/ardikabs/anydiff/pkg/model"
 )
 
 const (
-	k8sToolVersion   = "kubernetes"
+	k8sTool          = "kubernetes"
 	k8sFormatVersion = "yaml/v1"
 )
 
@@ -41,7 +41,7 @@ func (Adapter) InputMeta(rawInput any) pipeline.InputMetadata {
 	}
 	return pipeline.InputMetadata{
 		InputHash:     computeInputHash(in),
-		ToolVersion:   k8sToolVersion,
+		Tool:          k8sTool,
 		FormatVersion: k8sFormatVersion,
 	}
 }
@@ -57,7 +57,7 @@ func (Adapter) Redact(s *pipeline.State) error {
 		mode = model.K8sModeDiff
 	}
 	s.Digest = model.NewKubernetesDigest(mode)
-	s.Digest.Metadata.ToolVersion = k8sToolVersion
+	s.Digest.Metadata.Tool = k8sTool
 	s.Digest.Metadata.FormatVersion = k8sFormatVersion
 
 	items, resolvedMode, err := RedactInput(in, s.Digest)
@@ -127,14 +127,14 @@ func (Adapter) ApplyPreClassifyPatch(s *pipeline.State, data hook.PreClassifyDat
 func (Adapter) Classify(s *pipeline.State) error {
 	as := getAdapterState(s)
 	ensureKubernetesChanges(s.Digest, as.Mode)
-	as.Classified = Classify(as.Items, as.Mode, s.Config, s.RiskOverrides, s.VerboseDiffs, s.Digest)
+	as.Classified = classify(as.Items, as.Mode, s.Config, s.RiskOverrides, s.VerboseDiffs, s.Digest)
 	return nil
 }
 
 // BuildDetectContext prepares the Kubernetes detector context for DetectStage.
 func (Adapter) BuildDetectContext(s *pipeline.State) *detector.DetectContext {
 	as := getAdapterState(s)
-	return BuildDetectContext(as.Classified, as.Mode, s.Digest, s.Config, s.RiskOverrides, s.PreExcluded)
+	return buildDetectContext(as.Classified, as.Mode, s.Digest, s.Config, s.RiskOverrides, s.PreExcluded)
 }
 
 // DefaultDetectors returns the 8 built-in Kubernetes anomaly detectors.

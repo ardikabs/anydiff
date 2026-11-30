@@ -1,6 +1,6 @@
 # Getting Started with `anydiff`
 
-`anydiff` is a single static Go CLI that turns noisy **Terraform/OpenTofu JSON plans**, **Kubernetes YAML manifests**, and **Git repository diffs** into compact, secret-redacted **JSON** (for AI review agents) or **Markdown** (for PR comments and CI gates).
+`anydiff` is a single static Go CLI that turns noisy **Terraform/OpenTofu JSON plans**, **Kubernetes YAML manifests**, and **Git repository diffs** into compact, secret-redacted **JSON** (for AI review agents), **Markdown** (for PR comments and CI gates), or a **table** summary (for terminals).
 
 ---
 
@@ -36,11 +36,13 @@ Or import `anydiff` directly in Go (`go get github.com/ardikabs/anydiff`):
 
 ```go
 res, err := anydiff.Digest(ctx, anydiff.ModeKubernetes,
-	anydiff.WithBasePath("release-v1/"),
-	anydiff.WithInputPath("release-v2/"),
-	anydiff.WithFormat(anydiff.FormatMarkdown),
+  anydiff.WithBasePath("release-v1/"),
+  anydiff.WithInputPath("release-v2/"),
+  anydiff.WithFormat(anydiff.FormatMarkdown),
 )
 ```
+
+See the [Go SDK Guide](sdk.md) for options, configuration, rules (including Go detectors), and hooks.
 
 ---
 
@@ -53,6 +55,9 @@ res, err := anydiff.Digest(ctx, anydiff.ModeKubernetes,
 ```bash
 # Pipe from terraform or tofu
 terraform show -json tfplan | anydiff tf -f markdown
+
+# Or print a summary table in the terminal
+terraform show -json tfplan | anydiff tf -f table
 
 # Or try it immediately with a bundled fixture
 bin/anydiff tf -i testdata/terraform/count_shift_removal.json -f markdown
@@ -120,7 +125,7 @@ git diff origin/main...HEAD | anydiff repo -f markdown --fail-on HIGH > summary.
 | Exit Code | Meaning |
 | :---: | :--- |
 | `0` | Success (no anomalies breached `--fail-on`, or `--fail-on` not set). |
-| `1` | Flag, config, parse, runtime, or hook error / `abort`. |
+| `1` | Flag, config, parse, runtime, hook, or rule error / `abort`. |
 | `2` | Digest written to `stdout` and at least one anomaly breached `--fail-on`. |
 
 ### Enable a Curated Rule Pack or `.anydiff.yaml`
@@ -140,20 +145,17 @@ anomalies:
   severity_overrides:
     K8S_UNPINNED_IMAGE: HIGH
 
-hooks:
-  post_analyze:
-    - name: guard-bulk-deletion
-      adapter: tf
-      type: expr
-      when: '(data.digest.stats.delete ?? 0) >= 20'
-      emit_anomaly:
-        code: BULK_DELETION_GUARD
-        severity: CRITICAL
-        address: plan.stats
-        title: "Bulk Resource Deletion Guard"
-        description: "Plans deleting 20+ resources at once require manual verification."
-        summary: "Plan schedules 20 or more resource deletions."
-        recommendation: "Confirm bulk decommissioning is intentional."
+rules:
+  - name: guard-bulk-deletion
+    adapter: tf
+    when: '(data.digest.stats.delete ?? 0) >= 20'
+    code: BULK_DELETION_GUARD
+    severity: CRITICAL
+    address: plan.stats
+    title: "Bulk Resource Deletion Guard"
+    description: "Plans deleting 20+ resources at once require manual verification."
+    summary: "Plan schedules 20 or more resource deletions."
+    recommendation: "Confirm bulk decommissioning is intentional."
 ```
 
 Run with `-c .anydiff.yaml` (`anydiff` never auto-loads config files implicitly).
@@ -164,9 +166,9 @@ Run with `-c .anydiff.yaml` (`anydiff` never auto-loads config files implicitly)
 
 | Document | Best For |
 | :--- | :--- |
-| **[User Guide](user-guide.md)** | End-to-end workflows, GitOps recipes (Kustomize, Helm, ArgoCD, GitHub Actions, GitLab CI), hook cookbook, and term glossary. |
-| **[Configuration & CLI Reference](references.md)** | Complete `.anydiff.yaml` schema, built-in defaults, `type: expr` (`set_meta`, `emit_anomaly`, `action`) and `type: exec` fields, CLI flags, and adapter redaction/filtering/collapsing/budget details. |
-| **[Anomaly Codes & Rule Catalog](anomaly-codes.md)** | All 26 built-in anomaly codes across `tf`, `k8s`, and `repo`, plus the curated `type: expr` rule catalog. |
-| **[Hook & Data Schema Reference](hook-data-reference.md)** | Exact JSON `data` payloads per hook stage (`pre_classify` through `post_render`), `HookResponse.data` patch rules, and per-adapter `changes` / `stats` schemas. |
+| **[User Guide](user-guide.md)** | End-to-end workflows, GitOps recipes (Kustomize, Helm, ArgoCD, GitHub Actions, GitLab CI), writing rules, hooks, and term glossary. |
+| **[Configuration & CLI Reference](references.md)** | Complete `.anydiff.yaml` schema, built-in defaults, `rules:` fields, `type: expr` (`set_meta`, `action`) and `type: exec` hook fields, CLI flags, and adapter redaction/filtering/collapsing/budget details. |
+| **[Anomaly Codes & Rule Catalog](anomaly-codes.md)** | All 26 built-in anomaly codes across `tf`, `k8s`, and `repo`, plus the curated rule catalog. |
+| **[Hook & Data Schema Reference](hook-data-reference.md)** | Exact JSON `data` payloads per hook stage (`pre_classify` through `post_render`) and for rules (`detect`), `HookResponse.data` patch rules, and per-adapter `changes` / `stats` schemas. |
 | **[Custom Rule Packs](../../rules/README.md)** | Ready-to-use `rules/terraform.yaml`, `rules/kubernetes.yaml`, and `rules/repo.yaml` packs. |
-| **[Developer Guide](developer-guide.md)** | Package layout, 11-stage pipeline architecture, implementing new adapters/detectors, golden tests, and benchmarks. |
+| **[Developer Guide](developer-guide.md)** | Package layout, 9-stage pipeline architecture, implementing new adapters/detectors, golden tests, and benchmarks. |

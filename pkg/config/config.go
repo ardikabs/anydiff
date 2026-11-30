@@ -1,7 +1,10 @@
 package config
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -10,7 +13,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Config holds classification rules, thresholds, allowlists, anomaly overrides, and hooks.
+// Config holds classification rules, thresholds, allowlists, anomaly overrides, rules, and hooks.
 type Config struct {
 	CountShiftSimilarity     float64
 	UnmappedRenameSimilarity float64
@@ -24,39 +27,26 @@ type Config struct {
 	Drift                    DriftConfig
 	RiskTiers                RiskTierRules
 	Hooks                    map[string][]HookConfig
+	Rules                    []RuleConfig
+	// DisableBuiltinDetectors turns off the built-in anomaly detectors so only
+	// user rules run (YAML: builtin_detectors: false). The zero value keeps them on,
+	// so a hand-built Config behaves like Default().
+	DisableBuiltinDetectors bool
 }
 
-// HookConfig defines a single pipeline hook declared in .anydiff.yaml.
-type HookConfig struct {
-	Name        string
-	Adapter     string
-	Type        string
-	Command     []string
-	Timeout     time.Duration
-	OnError     string
-	Env         map[string]string
-	When        string
-	Action      string
-	Message     string
-	EmitAnomaly *HookAnomalyConfig
-	SetMeta     map[string]any
-}
+// RuleConfig defines a single user rule declared under `rules:` in .anydiff.yaml.
+// Expr rules evaluate When and emit the configured anomaly on match; exec rules
+// run Command and may emit anomalies themselves.
+type RuleConfig struct {
+	Name    string
+	Adapter string
+	Type    string // "expr" | "exec"
+	When    string // expr only
+	Command []string
+	Timeout time.Duration // exec only
+	OnError string        // fail | warn | ignore
+	Env     map[string]string
 
-// MatchesAdapter reports whether this hook applies to the specified adapter.
-// Hooks with an empty Adapter field apply to all adapters.
-func (h HookConfig) MatchesAdapter(adapter string) bool {
-	if h.Adapter == "" {
-		return true
-	}
-	norm, ok := model.NormalizeAdapter(adapter)
-	if !ok || norm == "" {
-		return false
-	}
-	return h.Adapter == norm
-}
-
-// HookAnomalyConfig defines the anomaly emitted when an expr hook matches.
-type HookAnomalyConfig struct {
 	Code           string
 	Severity       model.Severity
 	Address        string
@@ -65,6 +55,44 @@ type HookAnomalyConfig struct {
 	Description    string
 	Summary        string
 	Recommendation string
+}
+
+// MatchesAdapter reports whether this rule applies to the specified adapter.
+// Rules with an empty Adapter field apply to all adapters.
+func (r RuleConfig) MatchesAdapter(adapter string) bool {
+	return matchesAdapter(r.Adapter, adapter)
+}
+
+// HookConfig defines a single pipeline hook declared in .anydiff.yaml.
+type HookConfig struct {
+	Name    string
+	Adapter string
+	Type    string
+	Command []string
+	Timeout time.Duration
+	OnError string
+	Env     map[string]string
+	When    string
+	Action  string
+	Message string
+	SetMeta map[string]any
+}
+
+// MatchesAdapter reports whether this hook applies to the specified adapter.
+// Hooks with an empty Adapter field apply to all adapters.
+func (h HookConfig) MatchesAdapter(adapter string) bool {
+	return matchesAdapter(h.Adapter, adapter)
+}
+
+func matchesAdapter(configured, adapter string) bool {
+	if configured == "" {
+		return true
+	}
+	norm, ok := model.NormalizeAdapter(adapter)
+	if !ok || norm == "" {
+		return false
+	}
+	return configured == norm
 }
 
 // StandaloneAllowlist specifies resource types and address prefixes permitted in root.
@@ -246,32 +274,41 @@ type rawConfig struct {
 	Drift               *rawDriftConfig           `yaml:"drift"`
 	RiskTiers           *rawRiskTiers             `yaml:"risk_tiers"`
 	Hooks               map[string][]rawHookEntry `yaml:"hooks"`
+	Rules               []rawRuleEntry            `yaml:"rules"`
+	BuiltinDetectors    *bool                     `yaml:"builtin_detectors"`
+}
+
+type rawRuleEntry struct {
+	Name           string            `yaml:"name"`
+	Adapter        string            `yaml:"adapter"`
+	Type           string            `yaml:"type"`
+	When           string            `yaml:"when"`
+	Command        []string          `yaml:"command"`
+	Timeout        string            `yaml:"timeout"`
+	OnError        string            `yaml:"on_error"`
+	Env            map[string]string `yaml:"env"`
+	Code           string            `yaml:"code"`
+	Severity       string            `yaml:"severity"`
+	Address        string            `yaml:"address"`
+	RiskTier       string            `yaml:"risk_tier"`
+	Title          string            `yaml:"title"`
+	Description    string            `yaml:"description"`
+	Summary        string            `yaml:"summary"`
+	Recommendation string            `yaml:"recommendation"`
 }
 
 type rawHookEntry struct {
-	Name        string                `yaml:"name"`
-	Adapter     string                `yaml:"adapter"`
-	Type        string                `yaml:"type"`
-	Command     []string              `yaml:"command"`
-	Timeout     string                `yaml:"timeout"`
-	OnError     string                `yaml:"on_error"`
-	Env         map[string]string     `yaml:"env"`
-	When        string                `yaml:"when"`
-	Action      string                `yaml:"action"`
-	Message     string                `yaml:"message"`
-	EmitAnomaly *rawHookAnomalyConfig `yaml:"emit_anomaly"`
-	SetMeta     map[string]any        `yaml:"set_meta"`
-}
-
-type rawHookAnomalyConfig struct {
-	Code           string `yaml:"code"`
-	Severity       string `yaml:"severity"`
-	Address        string `yaml:"address"`
-	RiskTier       string `yaml:"risk_tier"`
-	Title          string `yaml:"title"`
-	Description    string `yaml:"description"`
-	Summary        string `yaml:"summary"`
-	Recommendation string `yaml:"recommendation"`
+	Name    string            `yaml:"name"`
+	Adapter string            `yaml:"adapter"`
+	Type    string            `yaml:"type"`
+	Command []string          `yaml:"command"`
+	Timeout string            `yaml:"timeout"`
+	OnError string            `yaml:"on_error"`
+	Env     map[string]string `yaml:"env"`
+	When    string            `yaml:"when"`
+	Action  string            `yaml:"action"`
+	Message string            `yaml:"message"`
+	SetMeta map[string]any    `yaml:"set_meta"`
 }
 
 type rawThresholds struct {
@@ -326,7 +363,9 @@ func LoadBytes(data []byte) (*Config, error) {
 	}
 
 	var raw rawConfig
-	if err := yaml.Unmarshal(data, &raw); err != nil {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&raw); err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
 	}
 
@@ -441,7 +480,14 @@ func LoadBytes(data []byte) (*Config, error) {
 		}
 	}
 
+	if raw.BuiltinDetectors != nil {
+		cfg.DisableBuiltinDetectors = !*raw.BuiltinDetectors
+	}
+
 	if err := parseHooksConfig(raw.Hooks, cfg); err != nil {
+		return nil, err
+	}
+	if err := parseRulesConfig(raw.Rules, cfg); err != nil {
 		return nil, err
 	}
 
@@ -457,7 +503,7 @@ func parseHooksConfig(rawHooks map[string][]rawHookEntry, cfg *Config) error {
 	for stageKey, entries := range rawHooks {
 		stage := strings.ToLower(strings.TrimSpace(stageKey))
 		if !isValidHookStage(stage) {
-			return fmt.Errorf("hooks: unknown stage %q (expected pre_classify, post_classify, pre_analyze, post_analyze, pre_render, or post_render)", stageKey)
+			return fmt.Errorf("hooks: unknown stage %q (expected pre_classify, post_classify, pre_render, or post_render)", stageKey)
 		}
 		parsed := make([]HookConfig, 0, len(entries))
 		for idx, e := range entries {
@@ -486,21 +532,14 @@ func validateHookEntry(stage string, idx int, e rawHookEntry) (HookConfig, error
 		return HookConfig{}, fmt.Errorf("hooks.%s[%d] (%s): invalid type %q (expected exec or expr)", stage, idx, name, e.Type)
 	}
 
-	onError := strings.ToLower(strings.TrimSpace(e.OnError))
-	if onError == "" {
-		onError = "fail"
-	}
-	if onError != "fail" && onError != "warn" && onError != "ignore" {
+	onError, ok := parseOnError(e.OnError)
+	if !ok {
 		return HookConfig{}, fmt.Errorf("hooks.%s[%d] (%s): invalid on_error %q (expected fail, warn, or ignore)", stage, idx, name, e.OnError)
 	}
 
-	timeout := defaultHookTimeout
-	if strings.TrimSpace(e.Timeout) != "" {
-		d, err := time.ParseDuration(strings.TrimSpace(e.Timeout))
-		if err != nil || d <= 0 {
-			return HookConfig{}, fmt.Errorf("hooks.%s[%d] (%s): invalid timeout %q", stage, idx, name, e.Timeout)
-		}
-		timeout = d
+	timeout, ok := parseTimeout(e.Timeout)
+	if !ok {
+		return HookConfig{}, fmt.Errorf("hooks.%s[%d] (%s): invalid timeout %q", stage, idx, name, e.Timeout)
 	}
 
 	hc := HookConfig{
@@ -540,46 +579,230 @@ func validateHookEntry(stage string, idx int, e rawHookEntry) (HookConfig, error
 		hc.Action = action
 		hc.Message = e.Message
 
-		if e.EmitAnomaly != nil {
-			code := strings.ToUpper(strings.TrimSpace(e.EmitAnomaly.Code))
-			if code == "" {
-				return HookConfig{}, fmt.Errorf("hooks.%s[%d] (%s): emit_anomaly.code is required", stage, idx, name)
-			}
-			sev, ok := model.ParseSeverity(e.EmitAnomaly.Severity)
-			if !ok {
-				return HookConfig{}, fmt.Errorf("hooks.%s[%d] (%s): invalid emit_anomaly.severity %q", stage, idx, name, e.EmitAnomaly.Severity)
-			}
-			summary := strings.TrimSpace(e.EmitAnomaly.Summary)
-			if summary == "" {
-				return HookConfig{}, fmt.Errorf("hooks.%s[%d] (%s): emit_anomaly.summary is required", stage, idx, name)
-			}
-			var tier model.RiskTier
-			if strings.TrimSpace(e.EmitAnomaly.RiskTier) != "" {
-				var okTier bool
-				tier, okTier = model.ParseRiskTier(e.EmitAnomaly.RiskTier)
-				if !okTier {
-					return HookConfig{}, fmt.Errorf("hooks.%s[%d] (%s): invalid emit_anomaly.risk_tier %q", stage, idx, name, e.EmitAnomaly.RiskTier)
-				}
-			}
-			hc.EmitAnomaly = &HookAnomalyConfig{
-				Code:           code,
-				Severity:       sev,
-				Address:        e.EmitAnomaly.Address,
-				RiskTier:       tier,
-				Title:          strings.TrimSpace(e.EmitAnomaly.Title),
-				Description:    strings.TrimSpace(e.EmitAnomaly.Description),
-				Summary:        summary,
-				Recommendation: e.EmitAnomaly.Recommendation,
-			}
-		}
 	}
 
 	return hc, nil
 }
 
+// parseOnError normalizes an on_error value, defaulting to "fail".
+func parseOnError(raw string) (string, bool) {
+	onError := strings.ToLower(strings.TrimSpace(raw))
+	switch onError {
+	case "":
+		return "fail", true
+	case "fail", "warn", "ignore":
+		return onError, true
+	default:
+		return "", false
+	}
+}
+
+// parseTimeout parses a positive duration, defaulting to defaultHookTimeout when empty.
+func parseTimeout(raw string) (time.Duration, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return defaultHookTimeout, true
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d <= 0 {
+		return 0, false
+	}
+	return d, true
+}
+
+func parseRulesConfig(raw []rawRuleEntry, cfg *Config) error {
+	if len(raw) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(raw))
+	rules := make([]RuleConfig, 0, len(raw))
+	for idx, e := range raw {
+		rc, err := validateRuleEntry(idx, e)
+		if err != nil {
+			return err
+		}
+		if _, dup := seen[rc.Name]; dup {
+			return fmt.Errorf("rules[%d] (%s): duplicate rule name", idx, rc.Name)
+		}
+		seen[rc.Name] = struct{}{}
+		rules = append(rules, rc)
+	}
+	cfg.Rules = rules
+	return nil
+}
+
+func validateRuleEntry(idx int, e rawRuleEntry) (RuleConfig, error) {
+	name := strings.TrimSpace(e.Name)
+	errorf := func(format string, args ...any) error {
+		return fmt.Errorf("rules[%d] (%s): "+format, append([]any{idx, name}, args...)...)
+	}
+	if name == "" {
+		return RuleConfig{}, errorf("name is required")
+	}
+	adapter, ok := model.NormalizeAdapter(e.Adapter)
+	if !ok {
+		return RuleConfig{}, errorf("invalid adapter %q (expected terraform/tf, kubernetes/k8s, or repo)", e.Adapter)
+	}
+	ruleType := strings.ToLower(strings.TrimSpace(e.Type))
+	if ruleType == "" {
+		ruleType = "expr"
+	}
+	if ruleType != "exec" && ruleType != "expr" {
+		return RuleConfig{}, errorf("invalid type %q (expected expr or exec)", e.Type)
+	}
+	onError, ok := parseOnError(e.OnError)
+	if !ok {
+		return RuleConfig{}, errorf("invalid on_error %q (expected fail, warn, or ignore)", e.OnError)
+	}
+
+	rc := RuleConfig{
+		Name:           name,
+		Adapter:        adapter,
+		Type:           ruleType,
+		OnError:        onError,
+		Code:           strings.ToUpper(strings.TrimSpace(e.Code)),
+		Address:        e.Address,
+		Title:          strings.TrimSpace(e.Title),
+		Description:    strings.TrimSpace(e.Description),
+		Summary:        strings.TrimSpace(e.Summary),
+		Recommendation: e.Recommendation,
+	}
+
+	switch ruleType {
+	case "exec":
+		if len(e.Command) == 0 || strings.TrimSpace(e.Command[0]) == "" {
+			return RuleConfig{}, errorf("exec rule requires non-empty command")
+		}
+		if strings.TrimSpace(e.When) != "" {
+			return RuleConfig{}, errorf("exec rule cannot specify 'when'")
+		}
+		timeout, ok := parseTimeout(e.Timeout)
+		if !ok {
+			return RuleConfig{}, errorf("invalid timeout %q", e.Timeout)
+		}
+		rc.Command = append([]string{}, e.Command...)
+		rc.Timeout = timeout
+		rc.Env = e.Env
+	case "expr":
+		if strings.TrimSpace(e.When) == "" {
+			return RuleConfig{}, errorf("expr rule requires non-empty 'when' expression")
+		}
+		if len(e.Command) > 0 {
+			return RuleConfig{}, errorf("expr rule cannot specify 'command'")
+		}
+		if strings.TrimSpace(e.Timeout) != "" {
+			return RuleConfig{}, errorf("expr rule cannot specify 'timeout'")
+		}
+		if len(e.Env) > 0 {
+			return RuleConfig{}, errorf("expr rule cannot specify 'env'")
+		}
+		if rc.Code == "" {
+			return RuleConfig{}, errorf("expr rule requires 'code'")
+		}
+		if strings.TrimSpace(e.Severity) == "" {
+			return RuleConfig{}, errorf("expr rule requires 'severity'")
+		}
+		if rc.Summary == "" {
+			return RuleConfig{}, errorf("expr rule requires 'summary'")
+		}
+		rc.When = e.When
+	}
+
+	if strings.TrimSpace(e.Severity) != "" {
+		sev, ok := model.ParseSeverity(e.Severity)
+		if !ok {
+			return RuleConfig{}, errorf("invalid severity %q (expected LOW, MEDIUM, HIGH, or CRITICAL)", e.Severity)
+		}
+		rc.Severity = sev
+	}
+	if strings.TrimSpace(e.RiskTier) != "" {
+		tier, ok := model.ParseRiskTier(e.RiskTier)
+		if !ok {
+			return RuleConfig{}, errorf("invalid risk_tier %q", e.RiskTier)
+		}
+		rc.RiskTier = tier
+	}
+
+	return rc, nil
+}
+
+// Validate normalizes and validates Rules and Hooks with the same rules
+// LoadBytes applies to YAML, so a Config built in Go code behaves exactly like
+// one loaded from .anydiff.yaml (adapter aliases, upper-cased codes, default
+// type/on_error/timeout/action, unique rule names, valid hook stages). It
+// replaces c.Rules and c.Hooks with normalized copies and never mutates the
+// slices or maps the caller passed in. It is safe to call on an already
+// loaded Config.
+func (c *Config) Validate() error {
+	if c == nil {
+		return nil
+	}
+	rawRules := make([]rawRuleEntry, len(c.Rules))
+	for i, r := range c.Rules {
+		rawRules[i] = rawRuleEntry{
+			Name:           r.Name,
+			Adapter:        r.Adapter,
+			Type:           r.Type,
+			When:           r.When,
+			Command:        r.Command,
+			Timeout:        durationToRaw(r.Timeout),
+			OnError:        r.OnError,
+			Env:            r.Env,
+			Code:           r.Code,
+			Severity:       string(r.Severity),
+			Address:        r.Address,
+			RiskTier:       string(r.RiskTier),
+			Title:          r.Title,
+			Description:    r.Description,
+			Summary:        r.Summary,
+			Recommendation: r.Recommendation,
+		}
+	}
+	rawHooks := make(map[string][]rawHookEntry, len(c.Hooks))
+	for stage, entries := range c.Hooks {
+		raw := make([]rawHookEntry, len(entries))
+		for i, h := range entries {
+			raw[i] = rawHookEntry{
+				Name:    h.Name,
+				Adapter: h.Adapter,
+				Type:    h.Type,
+				Command: h.Command,
+				Timeout: durationToRaw(h.Timeout),
+				OnError: h.OnError,
+				Env:     h.Env,
+				When:    h.When,
+				Action:  h.Action,
+				Message: h.Message,
+				SetMeta: h.SetMeta,
+			}
+		}
+		rawHooks[stage] = raw
+	}
+
+	next := Config{Hooks: make(map[string][]HookConfig, len(rawHooks))}
+	if err := parseRulesConfig(rawRules, &next); err != nil {
+		return err
+	}
+	if err := parseHooksConfig(rawHooks, &next); err != nil {
+		return err
+	}
+	c.Rules = next.Rules
+	c.Hooks = next.Hooks
+	return nil
+}
+
+// durationToRaw renders a code-supplied duration the way YAML would spell it;
+// zero means "use the default", and negative values are left for the parser to reject.
+func durationToRaw(d time.Duration) string {
+	if d == 0 {
+		return ""
+	}
+	return d.String()
+}
+
 func isValidHookStage(stage string) bool {
 	switch stage {
-	case "pre_classify", "post_classify", "pre_analyze", "post_analyze", "pre_render", "post_render":
+	case "pre_classify", "post_classify", "pre_render", "post_render":
 		return true
 	default:
 		return false

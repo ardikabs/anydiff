@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ardikabs/anydiff/internal/render"
 	"github.com/ardikabs/anydiff/pkg/model"
 )
 
@@ -215,4 +216,35 @@ func TestTrimForBudgetAllStages(t *testing.T) {
 			t.Errorf("step 5 expected boom, got %v", err)
 		}
 	})
+}
+
+func TestTableIgnoresOutputBudget(t *testing.T) {
+	plan, err := ParseFile("../../../testdata/terraform/repetition_migration.json")
+	if err != nil {
+		t.Fatalf("parse fixture: %v", err)
+	}
+	d := runDigest(t, plan, testOpts{})
+
+	const budget = 600
+	full, err := render.Table(d, render.Options{})
+	if err != nil {
+		t.Fatalf("render table: %v", err)
+	}
+	if len(full) <= budget {
+		t.Fatalf("fixture table output is %d bytes; need more than %d for the budget to matter", len(full), budget)
+	}
+
+	out, truncated, err := render.RenderWithOptions(d, render.FormatTable, budget, render.Options{}, Adapter{})
+	if err != nil {
+		t.Fatalf("RenderWithOptions: %v", err)
+	}
+	if truncated {
+		t.Fatal("table must ignore the output budget, got truncated=true")
+	}
+	if string(out) != string(full) {
+		t.Fatalf("budgeted table differs from the unbudgeted render:\n%s\n---\n%s", out, full)
+	}
+	if strings.Contains(string(out), "Truncated:") {
+		t.Fatalf("unexpected Truncated: notice:\n%s", out)
+	}
 }

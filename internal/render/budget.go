@@ -15,19 +15,57 @@ type Adapter interface {
 
 type encodeFunc func(*model.Digest) ([]byte, error)
 
-// RenderWithBudget renders d in the requested format ("json" or "markdown"),
+// Format names accepted by RenderWithOptions.
+const (
+	FormatJSON     = "json"
+	FormatMarkdown = "markdown"
+	FormatTable    = "table"
+)
+
+// SupportedFormatsText lists the accepted formats for error messages.
+const SupportedFormatsText = "json, markdown, table"
+
+// SupportedFormat reports whether format is one RenderWithOptions accepts by name.
+func SupportedFormat(format string) bool {
+	switch format {
+	case FormatJSON, FormatMarkdown, FormatTable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Options controls encoder behaviour that is not part of the digest.
+type Options struct {
+	// Color enables ANSI colour in the table format. Other formats ignore it.
+	Color bool
+}
+
+// RenderWithBudget renders d in the requested format without colour,
 // returning (bytes, truncated, error).
 func RenderWithBudget(d *model.Digest, format string, maxOutputBytes int, adapters ...Adapter) ([]byte, bool, error) {
+	return RenderWithOptions(d, format, maxOutputBytes, Options{}, adapters...)
+}
+
+// RenderWithOptions renders d in the requested format ("json", "markdown" or
+// "table"; "" means json), returning (bytes, truncated, error).
+func RenderWithOptions(d *model.Digest, format string, maxOutputBytes int, opts Options, adapters ...Adapter) ([]byte, bool, error) {
 	adapter := firstAdapter(adapters)
 	switch format {
-	case "", "json":
+	case "", FormatJSON:
 		return renderWithBudgetMeta(d, maxOutputBytes, adapter, encodeJSONRaw)
-	case "markdown":
+	case FormatMarkdown:
 		return renderWithBudgetMeta(d, maxOutputBytes, adapter, func(dig *model.Digest) ([]byte, error) {
 			return encodeMarkdownRaw(dig, adapter)
 		})
+	case FormatTable:
+		// The table is already a short summary and never shows the change
+		// entries a budget trims, so maxOutputBytes does not apply.
+		return renderWithBudgetMeta(d, 0, nil, func(dig *model.Digest) ([]byte, error) {
+			return encodeTableRaw(dig, opts)
+		})
 	default:
-		return nil, false, fmt.Errorf("unsupported format %q", format)
+		return nil, false, fmt.Errorf("unsupported format %q (supported: %s)", format, SupportedFormatsText)
 	}
 }
 

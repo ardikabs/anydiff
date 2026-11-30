@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/ardikabs/anydiff/internal/render"
@@ -33,6 +34,9 @@ func (RedactStage) Run(_ context.Context, s *State) error {
 		meta := provider.InputMeta(s.RawInput)
 		if s.HookCtx.InputHash == "" {
 			s.HookCtx.InputHash = meta.InputHash
+		}
+		if s.HookCtx.Tool == "" {
+			s.HookCtx.Tool = meta.Tool
 		}
 		if s.HookCtx.ToolVersion == "" {
 			s.HookCtx.ToolVersion = meta.ToolVersion
@@ -68,7 +72,7 @@ type DetectStage struct{}
 func (DetectStage) Name() string { return "detect" }
 
 // Run builds the detector context, executes detectors in registration order, and records findings.
-func (DetectStage) Run(_ context.Context, s *State) error {
+func (DetectStage) Run(ctx context.Context, s *State) error {
 	if s.Adapter == nil {
 		return fmt.Errorf("pipeline adapter is nil")
 	}
@@ -80,6 +84,13 @@ func (DetectStage) Run(_ context.Context, s *State) error {
 		reg = s.Adapter.DefaultDetectors()
 	}
 	detectCtx := s.Adapter.BuildDetectContext(s)
+	if detectCtx != nil {
+		detectCtx.Ctx = ctx
+		detectCtx.Anomalies = append([]model.Anomaly(nil), s.Digest.Anomalies...)
+		detectCtx.Hook = s.HookCtx
+		detectCtx.Meta = maps.Clone(s.Meta)
+		detectCtx.Glossary = make(map[string]model.AnomalyDescriptor)
+	}
 	detected, err := reg.RunAll(detectCtx)
 	if err != nil {
 		return err
@@ -87,6 +98,7 @@ func (DetectStage) Run(_ context.Context, s *State) error {
 	s.Digest.Anomalies = append(s.Digest.Anomalies, detected...)
 	if detectCtx != nil {
 		s.Explained = detectCtx.Explained
+		mergeGlossaryEntries(s.HookGlossary, detectCtx.Glossary)
 	}
 	return nil
 }
@@ -122,14 +134,14 @@ type RenderStage struct{}
 // Name returns the stage identifier.
 func (RenderStage) Name() string { return "render" }
 
-// Run renders JSON or Markdown output and assigns s.ExitCode when fail-on thresholds breach.
+// Run renders JSON, Markdown, or table output and assigns s.ExitCode when fail-on thresholds breach.
 func (RenderStage) Run(_ context.Context, s *State) error {
 	format := normalizeFormat(s.Format)
 	var renderAdapter render.Adapter
 	if s.Adapter != nil {
 		renderAdapter = s.Adapter
 	}
-	out, truncated, err := render.RenderWithBudget(s.Digest, format, s.MaxOutputBytes, renderAdapter)
+	out, truncated, err := render.RenderWithOptions(s.Digest, format, s.MaxOutputBytes, render.Options{Color: s.Color}, renderAdapter)
 	if err != nil {
 		return fmt.Errorf("render %s: %w", format, err)
 	}

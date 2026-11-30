@@ -1,0 +1,42 @@
+anydiff Summary · terraform
+
+ ● CHANGES DETECTED   2 anomalies · highest HIGH
+
+Tool terraform 1.9.8 · Format 1.2 · Analyzer 0.1.0
+
+╭───────────────────────────────────╮
+│ create │ total_evaluated │ update │
+│ ───────────────────────────────── │
+│      7 │               8 │      1 │
+╰───────────────────────────────────╯
+
+Anomalies (2) · 1 HIGH · 1 LOW
+╭───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ SEVERITY │ CODE                       │ ADDRESS                     │ TIER     │ SUMMARY                              │
+│ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ HIGH     │ STANDALONE_NEW_RESOURCE    │ aws_s3_bucket.adhoc_exports │ STATEFUL │ New resource                         │
+│          │                            │                             │          │ aws_s3_bucket.adhoc_exports created  │
+│          │                            │                             │          │ directly in root module outside any  │
+│          │                            │                             │          │ module.                              │
+│ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ LOW      │ STANDALONE_RESOURCE_CHANGE │ aws_instance.legacy_bastion │ STANDARD │ Root-level standalone resource       │
+│          │                            │                             │          │ aws_instance.legacy_bastion is being │
+│          │                            │                             │          │ updated.                             │
+╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Anomaly Glossary (2)
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ CODE                       │ TITLE               │ SOURCE  │ DESCRIPTION                    │ RECOMMENDATION             │
+│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ STANDALONE_NEW_RESOURCE    │ Standalone New Root │ builtin │ A non-allowlisted resource is  │ Encapsulate root resources │
+│                            │ Resource            │         │ being created directly in the  │ inside a reusable module   │
+│                            │                     │         │ root module instead of inside  │ unless intentionally       │
+│                            │                     │         │ a reusable module.             │ standalone.                │
+│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ STANDALONE_RESOURCE_CHANGE │ Standalone Root     │ builtin │ An existing non-allowlisted    │ Verify root-level          │
+│                            │ Resource Change     │         │ resource defined directly in   │ infrastructure changes     │
+│                            │                     │         │ the root module is being       │ directly or migrate to a   │
+│                            │                     │         │ updated, replaced, or deleted. │ module.                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Details: re-run with -f markdown or -f json for per-change details and evidence.

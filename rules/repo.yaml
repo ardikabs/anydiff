@@ -1,72 +1,67 @@
 # Curated additional Repository git-diff rules for `anydiff repo`
 # Usage: git diff origin/main...HEAD | anydiff repo -c rules/repo.yaml --format markdown
+# Each entry is a top-level `rules:` detector evaluated in the detect stage;
+# copy entries under `rules:` in your .anydiff.yaml to combine them with your config.
 
-hooks:
-  pre_analyze:
-    - name: flag-binary-file-added
-      adapter: repo
-      type: expr
-      when: 'any(data.digest.changes.files, {(.binary ?? false) && (.status ?? "") == "added"})'
-      emit_anomaly:
-        code: REPO_BINARY_FILE_ADDED
-        severity: MEDIUM
-        address: repo/files
-        title: "Binary File Added to Repository"
-        description: "Committing opaque binary files bloats Git history and prevents line-by-line security review."
-        summary: "One or more binary files were added in this diff."
-        recommendation: "Store build artifacts in a package/artifact registry or Git LFS instead of committing raw binaries."
+rules:
+  - name: flag-binary-file-added
+    adapter: repo
+    type: expr
+    when: 'any(data.digest.changes.files, {(.binary ?? false) && (.status ?? "") == "added"})'
+    code: REPO_BINARY_FILE_ADDED
+    severity: MEDIUM
+    address: repo/files
+    title: "Binary File Added to Repository"
+    description: "Committing opaque binary files bloats Git history and prevents line-by-line security review."
+    summary: "One or more binary files were added in this diff."
+    recommendation: "Store build artifacts in a package/artifact registry or Git LFS instead of committing raw binaries."
 
-    - name: flag-anydiff-config-modified
-      adapter: repo
-      type: expr
-      when: 'any(data.digest.changes.files, {(.path ?? "") endsWith ".anydiff.yaml" || (.path ?? "") endsWith ".anydiff.yml"})'
-      emit_anomaly:
-        code: REPO_ANYDIFF_CONFIG_MODIFIED
-        severity: HIGH
-        address: .anydiff.yaml
-        risk_tier: SECURITY
-        title: "Anydiff Governance Configuration Modified"
-        description: "Modifying .anydiff.yaml can disable built-in anomalies, downgrade severities, or alter CI hooks."
-        summary: "Repository anydiff configuration file was modified in this diff."
-        recommendation: "Require code owner review to verify governance gates were not weakened."
+  - name: flag-anydiff-config-modified
+    adapter: repo
+    type: expr
+    when: 'any(data.digest.changes.files, {(.path ?? "") endsWith ".anydiff.yaml" || (.path ?? "") endsWith ".anydiff.yml"})'
+    code: REPO_ANYDIFF_CONFIG_MODIFIED
+    severity: HIGH
+    address: .anydiff.yaml
+    risk_tier: SECURITY
+    title: "Anydiff Governance Configuration Modified"
+    description: "Modifying .anydiff.yaml can disable built-in anomalies, downgrade severities, or alter CI hooks."
+    summary: "Repository anydiff configuration file was modified in this diff."
+    recommendation: "Require code owner review to verify governance gates were not weakened."
 
-    - name: flag-migration-deleted
-      adapter: repo
-      type: expr
-      when: 'any(data.digest.changes.files, {(.status ?? "") == "deleted" && ((.path ?? "") endsWith ".sql" || (.path ?? "") contains "migrations/")})'
-      emit_anomaly:
-        code: REPO_MIGRATION_DELETED
-        severity: CRITICAL
-        address: repo/migrations
-        risk_tier: STATEFUL
-        title: "Database Migration File Deleted"
-        description: "Deleting historical database migration scripts can break checksum verification and prevent clean environment rebuilds."
-        summary: "One or more SQL/migration files were deleted in this diff."
-        recommendation: "Keep applied migrations immutable and add a new forward migration instead."
+  - name: flag-migration-deleted
+    adapter: repo
+    type: expr
+    when: 'any(data.digest.changes.files, {(.status ?? "") == "deleted" && ((.path ?? "") endsWith ".sql" || (.path ?? "") contains "migrations/")})'
+    code: REPO_MIGRATION_DELETED
+    severity: CRITICAL
+    address: repo/migrations
+    risk_tier: STATEFUL
+    title: "Database Migration File Deleted"
+    description: "Deleting historical database migration scripts can break checksum verification and prevent clean environment rebuilds."
+    summary: "One or more SQL/migration files were deleted in this diff."
+    recommendation: "Keep applied migrations immutable and add a new forward migration instead."
 
-  post_analyze:
-    - name: flag-large-diff-blast-radius
-      adapter: repo
-      type: expr
-      when: '(data.digest.stats.files_changed ?? 0) >= 50'
-      emit_anomaly:
-        code: REPO_LARGE_DIFF_BLAST_RADIUS
-        severity: MEDIUM
-        address: repo/diff
-        title: "Large Pull Request Blast Radius"
-        description: "Diffs modifying 50 or more files degrade human and AI review accuracy and increase merge-conflict risk."
-        summary: "Diff touches 50 or more files."
-        recommendation: "Split large refactors and feature changes into smaller, focused pull requests."
+  - name: flag-large-diff-blast-radius
+    adapter: repo
+    type: expr
+    when: '(data.digest.stats.files_changed ?? 0) >= 50'
+    code: REPO_LARGE_DIFF_BLAST_RADIUS
+    severity: MEDIUM
+    address: repo/diff
+    title: "Large Pull Request Blast Radius"
+    description: "Diffs modifying 50 or more files degrade human and AI review accuracy and increase merge-conflict risk."
+    summary: "Diff touches 50 or more files."
+    recommendation: "Split large refactors and feature changes into smaller, focused pull requests."
 
-    - name: flag-multiple-major-bumps
-      adapter: repo
-      type: expr
-      when: 'count(data.digest.changes.version_changes, {.bump_type == "major"}) >= 2'
-      emit_anomaly:
-        code: REPO_MULTI_MAJOR_BUMPS
-        severity: HIGH
-        address: repo/dependencies
-        title: "Multiple Breaking Major Upgrades Bundled"
-        description: "Bundling two or more major dependency upgrades in one PR makes regressions significantly harder to isolate and roll back."
-        summary: "Diff bundles 2 or more major semver dependency upgrades."
-        recommendation: "Land breaking major dependency upgrades in separate pull requests."
+  - name: flag-multiple-major-bumps
+    adapter: repo
+    type: expr
+    when: 'count(data.digest.changes.version_changes, {.bump_type == "major"}) >= 2'
+    code: REPO_MULTI_MAJOR_BUMPS
+    severity: HIGH
+    address: repo/dependencies
+    title: "Multiple Breaking Major Upgrades Bundled"
+    description: "Bundling two or more major dependency upgrades in one PR makes regressions significantly harder to isolate and roll back."
+    summary: "Diff bundles 2 or more major semver dependency upgrades."
+    recommendation: "Land breaking major dependency upgrades in separate pull requests."

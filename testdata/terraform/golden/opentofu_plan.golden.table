@@ -1,0 +1,16 @@
+anydiff Summary · terraform
+
+ ● CHANGES DETECTED   no anomalies
+
+Tool opentofu 1.8.3 · Format 1.2 · Analyzer 0.1.0
+
+╭────────────────────────────────────────────╮
+│ create │ forget │ total_evaluated │ update │
+│ ────────────────────────────────────────── │
+│      1 │      1 │               3 │      1 │
+╰────────────────────────────────────────────╯
+
+Anomalies (0)
+No anomalies.
+
+Details: re-run with -f markdown or -f json for per-change details and evidence.

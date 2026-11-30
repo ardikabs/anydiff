@@ -1,0 +1,109 @@
+anydiff Summary · kubernetes
+
+ ● NO CHANGES   6 anomalies · highest CRITICAL
+
+Tool kubernetes · Format yaml/v1 · Analyzer 0.1.0 · Redacted fields 5
+
+╭─────────────────────────────╮
+│ inspected │ total_evaluated │
+│ ─────────────────────────── │
+│         6 │               6 │
+╰─────────────────────────────╯
+
+Anomalies (6) · 1 CRITICAL · 1 HIGH · 2 MEDIUM · 2 LOW
+╭─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ SEVERITY │ CODE                        │ ADDRESS                              │ TIER     │ SUMMARY                              │
+│ ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ CRITICAL │ K8S_PRIVILEGED_CONTAINER    │ apps/v1/Deployment/prod/privileged-  │ STANDARD │ Deployment                           │
+│          │                             │ api                                  │          │ apps/v1/Deployment/prod/privileged-  │
+│          │                             │                                      │          │ api configures privileged or         │
+│          │                             │                                      │          │ host-level security settings         │
+│          │                             │                                      │          │ (hostNetwork=true,                   │
+│          │                             │                                      │          │ api:privileged=true,                 │
+│          │                             │                                      │          │ api:capability=NET_ADMIN).           │
+│ ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ HIGH     │ K8S_CLUSTER_ADMIN_BINDING   │ rbac.authorization.k8s.io/v1/        │ SECURITY │ ClusterRoleBinding                   │
+│          │                             │ ClusterRoleBinding/admins-binding    │          │ rbac.authorization.k8s.io/v1/        │
+│          │                             │                                      │          │ ClusterRoleBinding/admins-binding    │
+│          │                             │                                      │          │ grants cluster-admin privileges via  │
+│          │                             │                                      │          │ roleRef ClusterRole/cluster-admin.   │
+│ ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ MEDIUM   │ K8S_UNPINNED_IMAGE          │ apps/v1/Deployment/prod/privileged-  │ STANDARD │ Deployment                           │
+│          │                             │ api                                  │          │ apps/v1/Deployment/prod/privileged-  │
+│          │                             │                                      │          │ api uses unpinned container          │
+│          │                             │                                      │          │ image(s):                            │
+│          │                             │                                      │          │ api=ghcr.io/example/api:latest.      │
+│ ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ MEDIUM   │ K8S_HPA_REPLICA_CONFLICT    │ autoscaling/v2/                      │ STANDARD │ HorizontalPodAutoscaler              │
+│          │                             │ HorizontalPodAutoscaler/prod/web-hpa │          │ autoscaling/v2/                      │
+│          │                             │                                      │          │ HorizontalPodAutoscaler/prod/web-hpa │
+│          │                             │                                      │          │ targets apps/v1/Deployment/prod/web  │
+│          │                             │                                      │          │ which explicitly sets                │
+│          │                             │                                      │          │ spec.replicas=3.                     │
+│ ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ LOW      │ K8S_MISSING_RESOURCE_LIMITS │ apps/v1/Deployment/prod/privileged-  │ STANDARD │ Deployment                           │
+│          │                             │ api                                  │          │ apps/v1/Deployment/prod/privileged-  │
+│          │                             │                                      │          │ api has container(s) missing         │
+│          │                             │                                      │          │ resource specifications:             │
+│          │                             │                                      │          │ api(limits.cpu,limits.               │
+│          │                             │                                      │          │ memory,requests).                    │
+│ ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ LOW      │ K8S_DEFAULT_NAMESPACE       │ v1/Service/default/legacy-svc        │ NETWORK  │ Service                              │
+│          │                             │                                      │          │ v1/Service/default/legacy-svc omits  │
+│          │                             │                                      │          │ metadata.namespace (defaults to      │
+│          │                             │                                      │          │ "default").                          │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Anomaly Glossary (6)
+╭───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ CODE                        │ TITLE                │ SOURCE  │ DESCRIPTION                    │ RECOMMENDATION                │
+│ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ K8S_PRIVILEGED_CONTAINER    │ Privileged Container │ builtin │ A Pod or workload grants       │ Disable privileged mode and   │
+│                             │ or Host Namespace    │         │ privileged container           │ host namespaces, enforce      │
+│                             │ Access               │         │ execution,                     │ allowPrivilegeEscalation:     │
+│                             │                      │         │ hostNetwork/hostPID/hostIPC    │ false and runAsNonRoot: true, │
+│                             │                      │         │ sharing, root privilege        │ and drop ALL capabilities.    │
+│                             │                      │         │ escalation, or dangerous Linux │                               │
+│                             │                      │         │ capabilities (SYS_ADMIN,       │                               │
+│                             │                      │         │ NET_ADMIN, ALL).               │                               │
+│ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ K8S_CLUSTER_ADMIN_BINDING   │ Cluster-Admin or     │ builtin │ A RoleBinding or               │ Replace cluster-admin or      │
+│                             │ Wildcard RBAC Grant  │         │ ClusterRoleBinding binds       │ wildcard RBAC rules with      │
+│                             │                      │         │ subjects to cluster-admin, or  │ least-privilege roles scoped  │
+│                             │                      │         │ a Role/ClusterRole grants      │ to explicit API groups,       │
+│                             │                      │         │ wildcard (*) permissions on    │ resources, and verbs.         │
+│                             │                      │         │ both verbs and resources.      │                               │
+│ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ K8S_HPA_REPLICA_CONFLICT    │ HPA Replica Count    │ builtin │ A HorizontalPodAutoscaler      │ Omit spec.replicas on         │
+│                             │ Conflict             │         │ targets a Deployment or        │ HPA-managed                   │
+│                             │                      │         │ StatefulSet in the same        │ Deployments/StatefulSets so   │
+│                             │                      │         │ manifest set that explicitly   │ horizontal autoscaling        │
+│                             │                      │         │ sets spec.replicas, causing    │ controls replica count.       │
+│                             │                      │         │ GitOps/apply drift and         │                               │
+│                             │                      │         │ unexpected scaling resets.     │                               │
+│ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ K8S_UNPINNED_IMAGE          │ Unpinned Container   │ builtin │ A container references an      │ Pin container images to an    │
+│                             │ Image                │         │ image with :latest or omits    │ explicit immutable tag and/or │
+│                             │                      │         │ both an explicit version tag   │ @sha256: digest.              │
+│                             │                      │         │ and an immutable @sha256:      │                               │
+│                             │                      │         │ digest, risking                │                               │
+│                             │                      │         │ non-reproducible rollouts.     │                               │
+│ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ K8S_DEFAULT_NAMESPACE       │ Default Namespace    │ builtin │ A namespaced Kubernetes        │ Set an explicit non-default   │
+│                             │ Resource Placement   │         │ resource omits                 │ metadata.namespace on every   │
+│                             │                      │         │ metadata.namespace or          │ namespaced manifest.          │
+│                             │                      │         │ explicitly uses "default",     │                               │
+│                             │                      │         │ weakening namespace isolation  │                               │
+│                             │                      │         │ and risking accidental         │                               │
+│                             │                      │         │ cross-environment deploys.     │                               │
+│ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ K8S_MISSING_RESOURCE_LIMITS │ Missing Container    │ builtin │ A container omits              │ Define explicit               │
+│                             │ Resource Limits or   │         │ resources.limits.memory,       │ resources.requests and        │
+│                             │ Requests             │         │ resources.limits.cpu, or       │ resources.limits (cpu and     │
+│                             │                      │         │ resources.requests, risking    │ memory) for every container.  │
+│                             │                      │         │ noisy-neighbor contention, OOM │                               │
+│                             │                      │         │ kills, or unreliable           │                               │
+│                             │                      │         │ scheduling.                    │                               │
+╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Details: re-run with -f markdown or -f json for per-change details and evidence.

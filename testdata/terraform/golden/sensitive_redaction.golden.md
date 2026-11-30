@@ -1,6 +1,6 @@
 # anydiff Summary (terraform)
 
-- **Tool:** `1.9.8` | **Format:** `1.2` | **Analyzer:** `0.1.0`
+- **Tool:** `terraform 1.9.8` | **Format:** `1.2` | **Analyzer:** `0.1.0`
 - **Redacted Sensitive Fields:** `11`
 - **Status:** Changes detected.
 

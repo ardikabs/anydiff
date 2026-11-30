@@ -18,10 +18,7 @@ func TestEmbeddedJSONPolicyFixture(t *testing.T) {
 		t.Fatalf("parse: %v", err)
 	}
 
-	digest, err := Analyze(plan, Options{})
-	if err != nil {
-		t.Fatalf("analyze: %v", err)
-	}
+	digest := runDigest(t, plan, testOpts{})
 	tc := model.TerraformChangesFromDigest(digest)
 
 	if digest.Stats[model.StatTotalEvaluated] != 3 || digest.Stats[model.StatFormattingOnlySkipped] != 1 || digest.Stats[model.StatUpdate] != 2 {
@@ -72,10 +69,7 @@ func TestEmbeddedJSONPolicyFixture(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse2: %v", err)
 	}
-	verboseDigest, err := Analyze(plan2, Options{VerboseDiffs: true})
-	if err != nil {
-		t.Fatalf("analyze verbose: %v", err)
-	}
+	verboseDigest := runDigest(t, plan2, testOpts{VerboseDiffs: true})
 	vtc := model.TerraformChangesFromDigest(verboseDigest)
 	if verboseDigest.Stats[model.StatFormattingOnlySkipped] != 0 || verboseDigest.Stats[model.StatUpdate] != 3 || len(vtc.Updates) != 3 {
 		t.Fatalf("expected verbose-diffs to include formatting-only update, stats=%+v updates=%d", verboseDigest.Stats, len(vtc.Updates))
@@ -87,10 +81,7 @@ func TestDriftAndMovesFixture(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	digest, err := Analyze(plan, Options{})
-	if err != nil {
-		t.Fatalf("analyze: %v", err)
-	}
+	digest := runDigest(t, plan, testOpts{})
 	tc := model.TerraformChangesFromDigest(digest)
 
 	// 20 identical aws_route creates must collapse into 1 summary entry.
@@ -239,10 +230,7 @@ func TestCollapsingEligibilityAndAnomalyExclusion(t *testing.T) {
 		ResourceChanges: changes,
 	}
 
-	digest, err := Analyze(plan, Options{Config: cfg})
-	if err != nil {
-		t.Fatalf("analyze: %v", err)
-	}
+	digest := runDigest(t, plan, testOpts{Config: cfg})
 	tc := model.TerraformChangesFromDigest(digest)
 
 	// Existing module additions: 3 uncollapsed S3 buckets.
@@ -276,10 +264,7 @@ anomalies:
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	digest, err := Analyze(plan, Options{Config: cfg})
-	if err != nil {
-		t.Fatalf("analyze: %v", err)
-	}
+	digest := runDigest(t, plan, testOpts{Config: cfg})
 
 	for _, a := range digest.Anomalies {
 		if a.Code == model.AnomalyBreakingOutputChange {
@@ -297,10 +282,7 @@ anomalies:
 			if err != nil {
 				t.Fatalf("parse %s: %v", path, err)
 			}
-			d, err := Analyze(p, Options{})
-			if err != nil {
-				t.Fatalf("analyze %s: %v", path, err)
-			}
+			d := runDigest(t, p, testOpts{})
 			out, err := render.JSON(d)
 			if err != nil {
 				t.Fatalf("render %s: %v", path, err)
@@ -327,10 +309,7 @@ func TestFilterBoundaryAndPreservedSignals(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	digest, err := Analyze(plan, Options{Filter: "module.network"})
-	if err != nil {
-		t.Fatalf("analyze filtered: %v", err)
-	}
+	digest := runDigest(t, plan, testOpts{Filter: "module.network"})
 	if digest.Stats[model.StatTotalEvaluated] != 11 {
 		t.Fatalf("expected full-plan stats preserved when filtering, got %+v", digest.Stats)
 	}
@@ -345,10 +324,7 @@ func TestFilterBoundaryAndPreservedSignals(t *testing.T) {
 
 	// Drilling into a single shifted instance [1] still keeps the base COUNT_INDEX_SHIFT anomaly.
 	plan2, _ := ParseFile("../../../testdata/terraform/count_shift_removal.json")
-	instDigest, err := Analyze(plan2, Options{Filter: "module.network.aws_subnet.private[1]"})
-	if err != nil {
-		t.Fatalf("analyze instance filter: %v", err)
-	}
+	instDigest := runDigest(t, plan2, testOpts{Filter: "module.network.aws_subnet.private[1]"})
 	itc := model.TerraformChangesFromDigest(instDigest)
 	if len(instDigest.Anomalies) != 1 || len(itc.Destructions.Replacements) != 1 {
 		t.Fatalf("expected shifted instance drill-down to keep shift anomaly + replacement, anoms=%+v reps=%+v",
@@ -482,10 +458,7 @@ drift:
 		t.Fatalf("ParseBytes: %v", err)
 	}
 
-	digest, err := Analyze(plan, Options{Config: cfg})
-	if err != nil {
-		t.Fatalf("Analyze: %v", err)
-	}
+	digest := runDigest(t, plan, testOpts{Config: cfg})
 	tc := model.TerraformChangesFromDigest(digest)
 
 	if digest.Stats[model.StatDrift] != 1 || len(tc.Drift) != 1 {

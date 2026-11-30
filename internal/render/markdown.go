@@ -37,10 +37,7 @@ func encodeMarkdownRaw(d *model.Digest, adapter Adapter) ([]byte, error) {
 		fmt.Fprintf(&b, "# anydiff Summary (%s)\n\n", adapterLabel)
 	}
 
-	toolVer := d.Metadata.ToolVersion
-	if toolVer == "" {
-		toolVer = "unknown"
-	}
+	toolVer := ToolLabel(d.Metadata)
 	fmtVer := d.Metadata.FormatVersion
 	if fmtVer == "" {
 		fmtVer = "unknown"
@@ -114,7 +111,9 @@ func encodeMarkdownRaw(d *model.Digest, adapter Adapter) ([]byte, error) {
 	return []byte(b.String()), nil
 }
 
-func writeMarkdownGlossary(b *strings.Builder, anomalies []model.Anomaly, glossary map[string]model.AnomalyDescriptor) {
+// glossaryOrder returns the glossary keys ordered by the highest severity
+// each code triggered (descending), then by code.
+func glossaryOrder(anomalies []model.Anomaly, glossary map[string]model.AnomalyDescriptor) []string {
 	maxSev := make(map[string]model.Severity, len(glossary))
 	for _, a := range anomalies {
 		if cur, ok := maxSev[a.Code]; !ok || model.SeverityRank(a.Severity) > model.SeverityRank(cur) {
@@ -134,9 +133,12 @@ func writeMarkdownGlossary(b *strings.Builder, anomalies []model.Anomaly, glossa
 		}
 		return codes[i] < codes[j]
 	})
+	return codes
+}
 
+func writeMarkdownGlossary(b *strings.Builder, anomalies []model.Anomaly, glossary map[string]model.AnomalyDescriptor) {
 	b.WriteString("\n### Anomaly Glossary\n\n")
-	for _, code := range codes {
+	for _, code := range glossaryOrder(anomalies, glossary) {
 		desc := glossary[code]
 		displayCode := desc.Code
 		if displayCode == "" {
@@ -195,4 +197,14 @@ func CompactJSON(v any) string {
 		return fmt.Sprintf("%v", v)
 	}
 	return strings.TrimSuffix(buf.String(), "\n")
+}
+
+// ToolLabel names the tool that produced the input, followed by its version
+// when known (e.g. "terraform 1.10.2", "kubernetes", "git"), or "unknown".
+func ToolLabel(m model.Metadata) string {
+	label := strings.TrimSpace(strings.TrimSpace(m.Tool) + " " + strings.TrimSpace(m.ToolVersion))
+	if label == "" {
+		return "unknown"
+	}
+	return label
 }

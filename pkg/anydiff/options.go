@@ -4,6 +4,7 @@ import (
 	"io"
 
 	"github.com/ardikabs/anydiff/pkg/config"
+	"github.com/ardikabs/anydiff/pkg/detector"
 	"github.com/ardikabs/anydiff/pkg/hook"
 	"github.com/ardikabs/anydiff/pkg/model"
 )
@@ -28,6 +29,8 @@ const (
 	FormatJSON Format = "json"
 	// FormatMarkdown renders human-readable Markdown suitable for PR comments.
 	FormatMarkdown Format = "markdown"
+	// FormatTable renders a terminal summary dashboard (header, stats, anomalies, glossary).
+	FormatTable Format = "table"
 )
 
 // Option configures a Digest execution.
@@ -75,6 +78,7 @@ type options struct {
 	cfgBytes []byte
 
 	format Format
+	color  bool
 	filter string
 
 	collapseThresholdSet bool
@@ -86,6 +90,8 @@ type options struct {
 
 	verboseDiffs bool
 	failOn       model.Severity
+
+	detectors []detector.Detector
 
 	hookRunner       *hook.Runner
 	inlineHooks      []inlineHook
@@ -140,7 +146,31 @@ func WithBasePath(path string) Option {
 	}
 }
 
+// WithDetector registers a Go rule: any detector.Detector implementation. It runs in
+// the detect stage after the built-in detectors and the config `rules:`, in
+// registration order, and follows the same contract as expr and exec rules:
+//   - it receives a copy of the run state (digest, findings so far in
+//     ctx.Anomalies, hook context, and meta), so it can only add findings by
+//     returning them;
+//   - returned anomalies are validated and normalized (code upper-cased,
+//     severity/risk tier parsed);
+//   - glossary descriptors without a Source are attributed to "rule:<Name()>";
+//   - anomalies.disabled, severity_overrides, collapse protection, and --filter
+//     apply to its codes;
+//   - an error or panic fails the run.
+//
+// Name() must be non-empty and unique across SDK detectors and config rules.
+// The detector runs for whichever mode Digest is called with, so register it
+// only on the calls it applies to.
+func WithDetector(d detector.Detector) Option {
+	return func(o *options) {
+		o.detectors = append(o.detectors, d)
+	}
+}
+
 // WithConfig supplies a preloaded Config. Passing nil falls back to config.Default().
+// The Config is copied and validated with (*config.Config).Validate, so rules and
+// hooks built in Go code are normalized and rejected exactly like .anydiff.yaml.
 func WithConfig(cfg *config.Config) Option {
 	return func(o *options) {
 		o.cfgKind = configObject
@@ -164,11 +194,19 @@ func WithConfigBytes(data []byte) Option {
 	}
 }
 
-// WithFormat selects the rendered output format (FormatJSON or FormatMarkdown).
+// WithFormat selects the rendered output format (FormatJSON, FormatMarkdown, or FormatTable).
 // Defaults to FormatJSON when omitted.
 func WithFormat(format Format) Option {
 	return func(o *options) {
 		o.format = format
+	}
+}
+
+// WithColor enables ANSI colour in rendered output. It only affects FormatTable;
+// JSON and Markdown output never change. Defaults to false.
+func WithColor(enabled bool) Option {
+	return func(o *options) {
+		o.color = enabled
 	}
 }
 
@@ -249,7 +287,9 @@ func WithCLIHooks(specs ...hook.CLIHookSpec) Option {
 	}
 }
 
-// WithEnableConfigExecHooks opts into executing type: exec hooks declared in Config.Hooks.
+// WithEnableConfigExecHooks opts into executing type: exec hooks declared in Config.Hooks
+// and type: exec rules declared in Config.Rules. When disabled, exec rules are skipped
+// with a warning on the hook stderr writer.
 func WithEnableConfigExecHooks(enabled bool) Option {
 	return func(o *options) {
 		o.enableConfigExec = enabled

@@ -3,12 +3,14 @@ package anydiff_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/ardikabs/anydiff/pkg/anydiff"
 	"github.com/ardikabs/anydiff/pkg/config"
+	"github.com/ardikabs/anydiff/pkg/detector"
 	"github.com/ardikabs/anydiff/pkg/hook"
 	"github.com/ardikabs/anydiff/pkg/model"
 )
@@ -126,6 +128,16 @@ func TestDigestRepoWithHooksConfigAndOverrides(t *testing.T) {
 	}
 
 	callerCfg := config.Default()
+	callerCfg.Rules = []config.RuleConfig{{
+		Name:     "custom-go-rule",
+		Type:     "expr",
+		When:     `meta.ticket == "PLAT-42"`,
+		OnError:  "fail",
+		Code:     "CUSTOM_GO_RULE",
+		Severity: model.SeverityHigh,
+		Address:  "go.mod",
+		Summary:  "Custom config rule triggered.",
+	}}
 	origCollapse := callerCfg.CollapseCount
 
 	var stderr bytes.Buffer
@@ -139,18 +151,10 @@ func TestDigestRepoWithHooksConfigAndOverrides(t *testing.T) {
 		anydiff.WithFilter("go.mod"),
 		anydiff.WithHookStderr(&stderr),
 		anydiff.WithHookMeta(map[string]any{"ticket": "PLAT-42"}),
-		anydiff.WithHook(hook.StagePreAnalyze, "custom-go-hook", func(_ context.Context, req *hook.HookRequest) (*hook.HookResponse, error) {
+		anydiff.WithHook(hook.StagePostClassify, "custom-go-hook", func(_ context.Context, req *hook.HookRequest) (*hook.HookResponse, error) {
 			return &hook.HookResponse{
 				Action: "continue",
-				Anomalies: []model.Anomaly{
-					{
-						Code:     "CUSTOM_GO_RULE",
-						Severity: model.SeverityHigh,
-						Address:  "go.mod",
-						Summary:  "Custom in-process Go hook triggered.",
-					},
-				},
-				Meta: map[string]any{"hook_ran": true},
+				Meta:   map[string]any{"hook_ran": true},
 			}, nil
 		}),
 	)
@@ -210,7 +214,7 @@ func TestDigestConfigLoadersAndHookRunner(t *testing.T) {
 		res, err := anydiff.Digest(context.Background(), anydiff.ModeRepo,
 			anydiff.WithInputBytes([]byte("")),
 			anydiff.WithHookRunner(runner),
-			anydiff.WithHookPolicy(hook.StagePostAnalyze, "warn-hook", "warn", func(_ context.Context, _ *hook.HookRequest) (*hook.HookResponse, error) {
+			anydiff.WithHookPolicy(hook.StagePostClassify, "warn-hook", "warn", func(_ context.Context, _ *hook.HookRequest) (*hook.HookResponse, error) {
 				return &hook.HookResponse{Action: "bogus"}, nil
 			}),
 		)
@@ -320,7 +324,7 @@ func TestDigestValidationErrors(t *testing.T) {
 		{
 			name:    "nil inline hook func",
 			mode:    anydiff.ModeRepo,
-			opts:    []anydiff.Option{anydiff.WithInputBytes([]byte("")), anydiff.WithHook(hook.StagePreAnalyze, "nil-fn", nil)},
+			opts:    []anydiff.Option{anydiff.WithInputBytes([]byte("")), anydiff.WithHook(hook.StagePostClassify, "nil-fn", nil)},
 			wantSub: "hook function is nil",
 		},
 	}
@@ -356,5 +360,439 @@ func TestRenderStandalone(t *testing.T) {
 	}
 	if _, _, err := anydiff.Render(res.Digest, anydiff.FormatJSON, -5); err == nil {
 		t.Fatal("expected error for negative maxOutputBytes")
+	}
+}
+
+func anomalyCodes(d *model.Digest) map[string]model.Anomaly {
+	out := make(map[string]model.Anomaly, len(d.Anomalies))
+	for _, a := range d.Anomalies {
+		out[a.Code] = a
+	}
+	return out
+}
+
+func TestRulesDoNotLeakAcrossRuns(t *testing.T) {
+	ruleCfg := []byte(`
+rules:
+  - name: always
+    when: "true"
+    code: LEAK_CHECK
+    severity: LOW
+    summary: always fires
+`)
+	planPath := "../../testdata/terraform/import_and_forget.json"
+
+	first, err := anydiff.Digest(context.Background(), anydiff.ModeTerraform,
+		anydiff.WithInputPath(planPath),
+		anydiff.WithConfigBytes(ruleCfg),
+	)
+	if err != nil {
+		t.Fatalf("Digest with rule: %v", err)
+	}
+	if _, ok := anomalyCodes(first.Digest)["LEAK_CHECK"]; !ok {
+		t.Fatalf("expected LEAK_CHECK on first run, got %+v", first.Digest.Anomalies)
+	}
+	if first.Digest.AnomalyGlossary["LEAK_CHECK"].Source != "rule:always" {
+		t.Fatalf("unexpected glossary entry: %+v", first.Digest.AnomalyGlossary["LEAK_CHECK"])
+	}
+
+	second, err := anydiff.Digest(context.Background(), anydiff.ModeTerraform,
+		anydiff.WithInputPath(planPath),
+	)
+	if err != nil {
+		t.Fatalf("Digest without rule: %v", err)
+	}
+	if _, ok := anomalyCodes(second.Digest)["LEAK_CHECK"]; ok {
+		t.Fatal("rule from the first run leaked into the second run")
+	}
+	if _, ok := second.Digest.AnomalyGlossary["LEAK_CHECK"]; ok {
+		t.Fatal("rule glossary from the first run leaked into the second run")
+	}
+}
+
+func TestBuiltinDetectorsFalseRunsOnlyRules(t *testing.T) {
+	snapshot := "../../testdata/k8s/snapshot_risks.yaml"
+
+	baseline, err := anydiff.Digest(context.Background(), anydiff.ModeKubernetes, anydiff.WithInputPath(snapshot))
+	if err != nil {
+		t.Fatalf("baseline Digest: %v", err)
+	}
+	builtinFired := false
+	for _, a := range baseline.Digest.Anomalies {
+		if strings.HasPrefix(a.Code, "K8S_") {
+			builtinFired = true
+		}
+	}
+	if !builtinFired {
+		t.Fatalf("fixture no longer fires K8S_* built-ins: %+v", baseline.Digest.Anomalies)
+	}
+
+	res, err := anydiff.Digest(context.Background(), anydiff.ModeKubernetes,
+		anydiff.WithInputPath(snapshot),
+		anydiff.WithConfigBytes([]byte(`
+builtin_detectors: false
+rules:
+  - name: only-rule
+    adapter: k8s
+    when: "true"
+    code: ONLY_RULE
+    severity: MEDIUM
+    summary: only rule
+`)),
+	)
+	if err != nil {
+		t.Fatalf("Digest: %v", err)
+	}
+	if len(res.Digest.Anomalies) != 1 || res.Digest.Anomalies[0].Code != "ONLY_RULE" {
+		t.Fatalf("expected only ONLY_RULE, got %+v", res.Digest.Anomalies)
+	}
+}
+
+func TestRulePolicyOverrides(t *testing.T) {
+	res, err := anydiff.Digest(context.Background(), anydiff.ModeTerraform,
+		anydiff.WithInputPath("../../testdata/terraform/import_and_forget.json"),
+		anydiff.WithConfigBytes([]byte(`
+anomalies:
+  disabled: [RULE_A]
+  severity_overrides:
+    RULE_B: LOW
+rules:
+  - name: a
+    when: "true"
+    code: RULE_A
+    severity: HIGH
+    summary: rule a
+  - name: b
+    when: "true"
+    code: RULE_B
+    severity: CRITICAL
+    summary: rule b
+`)),
+	)
+	if err != nil {
+		t.Fatalf("Digest: %v", err)
+	}
+	codes := anomalyCodes(res.Digest)
+	if _, ok := codes["RULE_A"]; ok {
+		t.Fatal("RULE_A should be removed by anomalies.disabled")
+	}
+	b, ok := codes["RULE_B"]
+	if !ok || b.Severity != model.SeverityLow {
+		t.Fatalf("RULE_B severity override not applied: %+v", res.Digest.Anomalies)
+	}
+}
+
+func TestRuleAnomalyProtectsFromCollapse(t *testing.T) {
+	var rcs []string
+	for i := 0; i < 6; i++ {
+		rcs = append(rcs, fmt.Sprintf(`{
+      "address": "module.app.aws_instance.web[%d]",
+      "module_address": "module.app",
+      "mode": "managed",
+      "type": "aws_instance",
+      "name": "web",
+      "index": %d,
+      "change": {"actions": ["create"], "before": null, "after": {"instance_type": "t3.micro"}}
+    }`, i, i))
+	}
+	plan := []byte(`{
+  "format_version": "1.2",
+  "terraform_version": "1.9.8",
+  "prior_state": {"format_version": "1.0", "values": {"root_module": {"child_modules": [{"address": "module.app"}]}}},
+  "resource_changes": [` + strings.Join(rcs, ",") + `]
+}`)
+	baseCfg := `
+thresholds:
+  collapse_count: 5
+`
+	additions := func(cfgYAML string) []model.ModuleAddition {
+		t.Helper()
+		res, err := anydiff.Digest(context.Background(), anydiff.ModeTerraform,
+			anydiff.WithInputBytes(plan),
+			anydiff.WithConfigBytes([]byte(cfgYAML)),
+		)
+		if err != nil {
+			t.Fatalf("Digest: %v", err)
+		}
+		return model.TerraformChangesFromDigest(res.Digest).Creations.ExistingModuleAdditions
+	}
+
+	if got := additions(baseCfg); len(got) != 1 || !got[0].Collapsed || got[0].Count != 6 {
+		t.Fatalf("control: expected all 6 creates collapsed, got %+v", got)
+	}
+
+	got := additions(baseCfg + `
+rules:
+  - name: flag-web0
+    when: "true"
+    code: FLAG_WEB0
+    severity: MEDIUM
+    address: "module.app.aws_instance.web[0]"
+    summary: web[0] flagged
+`)
+	if len(got) != 2 {
+		t.Fatalf("expected 1 collapsed group + protected web[0], got %+v", got)
+	}
+	protected := false
+	for _, a := range got {
+		if !a.Collapsed && a.Address == "module.app.aws_instance.web[0]" {
+			protected = true
+		}
+		if a.Collapsed && a.Count != 5 {
+			t.Fatalf("expected collapsed count 5, got %+v", a)
+		}
+	}
+	if !protected {
+		t.Fatalf("web[0] was collapsed despite rule anomaly: %+v", got)
+	}
+}
+
+func TestRulesSeeHasChangesMetaContextAndRespectFilter(t *testing.T) {
+	cfgYAML := []byte(`
+rules:
+  - name: in-scope
+    adapter: repo
+    when: 'data.digest.has_changes && meta.ticket == "PLAT-7" && context.adapter == "repo"'
+    code: RULE_IN_SCOPE
+    severity: HIGH
+    address: go.mod
+    summary: in scope of --filter
+  - name: out-of-scope
+    adapter: repo
+    when: 'data.digest.has_changes && meta.ticket == "PLAT-7" && context.adapter == "repo"'
+    code: RULE_OUT_OF_SCOPE
+    severity: HIGH
+    address: Dockerfile
+    summary: outside --filter
+`)
+	res, err := anydiff.Digest(context.Background(), anydiff.ModeRepo,
+		anydiff.WithInputPath("../../testdata/repo/version_drift_and_major.diff"),
+		anydiff.WithConfigBytes(cfgYAML),
+		anydiff.WithHookMeta(map[string]any{"ticket": "PLAT-7"}),
+		anydiff.WithFilter("go.mod"),
+	)
+	if err != nil {
+		t.Fatalf("Digest: %v", err)
+	}
+	codes := anomalyCodes(res.Digest)
+	if _, ok := codes["RULE_IN_SCOPE"]; !ok {
+		t.Fatalf("expected RULE_IN_SCOPE (rule saw has_changes=true, meta, context.adapter), got %+v", res.Digest.Anomalies)
+	}
+	if _, ok := codes["RULE_OUT_OF_SCOPE"]; ok {
+		t.Fatalf("expected RULE_OUT_OF_SCOPE removed by --filter, got %+v", res.Digest.Anomalies)
+	}
+	if !res.Digest.HasChanges {
+		t.Fatal("expected final digest has_changes=true")
+	}
+}
+
+func TestWithConfigValidatesCodeBuiltRules(t *testing.T) {
+	cfg := config.Default()
+	cfg.Rules = []config.RuleConfig{{Name: "bad", When: "true", Severity: model.SeverityHigh, Summary: "missing code"}}
+	_, err := anydiff.Digest(context.Background(), anydiff.ModeRepo,
+		anydiff.WithInputBytes([]byte("")),
+		anydiff.WithConfig(cfg),
+	)
+	if err == nil || !strings.Contains(err.Error(), "rules[0] (bad)") {
+		t.Fatalf("expected rule validation error, got %v", err)
+	}
+}
+
+func TestWithConfigCodeBuiltRuleMatchesYAML(t *testing.T) {
+	plan := "../../testdata/terraform/import_and_forget.json"
+	yamlRes, err := anydiff.Digest(context.Background(), anydiff.ModeTerraform,
+		anydiff.WithInputPath(plan),
+		anydiff.WithConfigBytes([]byte(`
+rules:
+  - name: sdk-parity
+    adapter: tf
+    when: "true"
+    code: sdk_parity
+    severity: medium
+    summary: parity
+`)),
+	)
+	if err != nil {
+		t.Fatalf("yaml Digest: %v", err)
+	}
+	cfg := config.Default()
+	cfg.Rules = []config.RuleConfig{{Name: "sdk-parity", Adapter: "tf", When: "true", Code: "sdk_parity", Severity: "medium", Summary: "parity"}}
+	goRes, err := anydiff.Digest(context.Background(), anydiff.ModeTerraform,
+		anydiff.WithInputPath(plan),
+		anydiff.WithConfig(cfg),
+	)
+	if err != nil {
+		t.Fatalf("go Digest: %v", err)
+	}
+	if string(goRes.Output) != string(yamlRes.Output) {
+		t.Fatalf("code-built rule output differs from YAML rule output:\n--- go\n%s\n--- yaml\n%s", goRes.Output, yamlRes.Output)
+	}
+}
+
+func TestHandBuiltConfigKeepsBuiltinDetectors(t *testing.T) {
+	snapshot := "../../testdata/k8s/snapshot_risks.yaml"
+	res, err := anydiff.Digest(context.Background(), anydiff.ModeKubernetes,
+		anydiff.WithInputPath(snapshot),
+		anydiff.WithConfig(&config.Config{CollapseCount: 5, MaxDiffBytes: 4096}),
+	)
+	if err != nil {
+		t.Fatalf("Digest: %v", err)
+	}
+	fired := false
+	for _, a := range res.Digest.Anomalies {
+		if strings.HasPrefix(a.Code, "K8S_") {
+			fired = true
+		}
+	}
+	if !fired {
+		t.Fatalf("hand-built Config silently disabled built-in detectors: %+v", res.Digest.Anomalies)
+	}
+}
+
+type bulkDeleteDetector struct{ seenPrior []string }
+
+func (*bulkDeleteDetector) Name() string { return "bulk-delete" }
+
+func (*bulkDeleteDetector) Descriptors() []model.AnomalyDescriptor {
+	return []model.AnomalyDescriptor{{
+		Code: "TEAM_BULK_DELETE", Title: "Bulk Delete (Team Term)", Description: "Our team's wording.",
+		DefaultSeverity: model.SeverityHigh,
+	}}
+}
+
+func (d *bulkDeleteDetector) Detect(ctx *detector.DetectContext) ([]model.Anomaly, error) {
+	for _, a := range ctx.Anomalies {
+		d.seenPrior = append(d.seenPrior, a.Code)
+	}
+	if ctx.Digest.Stats["delete"] < 1 {
+		return nil, nil
+	}
+	return []model.Anomaly{{
+		Code: "TEAM_BULK_DELETE", Severity: model.SeverityHigh, Address: "plan",
+		Summary: "Plan deletes resources.", Recommendation: "Confirm with the owning team.",
+	}}, nil
+}
+
+func TestWithDetectorRunsAfterBuiltinsAndRules(t *testing.T) {
+	det := &bulkDeleteDetector{}
+	res, err := anydiff.Digest(context.Background(), anydiff.ModeTerraform,
+		anydiff.WithInputPath("../../testdata/terraform/import_and_forget.json"),
+		anydiff.WithConfigBytes([]byte(`
+rules:
+  - name: yaml-first
+    adapter: tf
+    when: "true"
+    code: YAML_FIRST
+    severity: LOW
+    summary: yaml rule
+`)),
+		anydiff.WithDetector(det),
+	)
+	if err != nil {
+		t.Fatalf("Digest: %v", err)
+	}
+	var found *model.Anomaly
+	for i, a := range res.Digest.Anomalies {
+		if a.Code == "TEAM_BULK_DELETE" {
+			found = &res.Digest.Anomalies[i]
+		}
+	}
+	if found == nil {
+		t.Fatalf("SDK detector anomaly missing: %+v", res.Digest.Anomalies)
+	}
+	desc, ok := res.Digest.AnomalyGlossary["TEAM_BULK_DELETE"]
+	if !ok || desc.Source != "rule:bulk-delete" || desc.Title != "Bulk Delete (Team Term)" {
+		t.Fatalf("glossary entry = %+v (ok=%v)", desc, ok)
+	}
+	prior := strings.Join(det.seenPrior, ",")
+	if !strings.Contains(prior, "YAML_FIRST") || !strings.Contains(prior, "DESTRUCTIVE_STATEFUL_CHANGE") {
+		t.Fatalf("SDK detector should see built-in and YAML rule findings, saw %s", prior)
+	}
+}
+
+func TestWithDetectorHonoursPolicy(t *testing.T) {
+	res, err := anydiff.Digest(context.Background(), anydiff.ModeTerraform,
+		anydiff.WithInputPath("../../testdata/terraform/import_and_forget.json"),
+		anydiff.WithConfigBytes([]byte("anomalies:\n  severity_overrides:\n    TEAM_BULK_DELETE: LOW\n")),
+		anydiff.WithDetector(&bulkDeleteDetector{}),
+	)
+	if err != nil {
+		t.Fatalf("Digest: %v", err)
+	}
+	for _, a := range res.Digest.Anomalies {
+		if a.Code == "TEAM_BULK_DELETE" && a.Severity != model.SeverityLow {
+			t.Fatalf("severity override not applied: %+v", a)
+		}
+	}
+}
+
+func TestWithDetectorValidation(t *testing.T) {
+	cases := map[string][]anydiff.Option{
+		"nil detector":  {anydiff.WithDetector(nil)},
+		"empty name":    {anydiff.WithDetector(&namedDetector{name: " "})},
+		"duplicate sdk": {anydiff.WithDetector(&bulkDeleteDetector{}), anydiff.WithDetector(&bulkDeleteDetector{})},
+		"clashes with yaml rule": {
+			anydiff.WithConfigBytes([]byte("rules:\n  - name: bulk-delete\n    when: \"true\"\n    code: X\n    severity: LOW\n    summary: s\n")),
+			anydiff.WithDetector(&bulkDeleteDetector{}),
+		},
+	}
+	for name, opts := range cases {
+		t.Run(name, func(t *testing.T) {
+			opts = append([]anydiff.Option{anydiff.WithInputBytes([]byte(""))}, opts...)
+			if _, err := anydiff.Digest(context.Background(), anydiff.ModeRepo, opts...); err == nil {
+				t.Fatalf("expected validation error")
+			}
+		})
+	}
+}
+
+type namedDetector struct{ name string }
+
+func (n *namedDetector) Name() string                                          { return n.name }
+func (*namedDetector) Descriptors() []model.AnomalyDescriptor                  { return nil }
+func (*namedDetector) Detect(*detector.DetectContext) ([]model.Anomaly, error) { return nil, nil }
+
+func TestDigestTableFormat(t *testing.T) {
+	fixture := "../../testdata/terraform/import_and_forget.json"
+	res, err := anydiff.Digest(context.Background(), anydiff.ModeTerraform,
+		anydiff.WithInputPath(fixture),
+		anydiff.WithFormat(anydiff.FormatTable),
+	)
+	if err != nil {
+		t.Fatalf("Digest table: %v", err)
+	}
+	if !strings.Contains(string(res.Output), "CHANGES DETECTED") {
+		t.Fatalf("expected table output, got:\n%s", res.Output)
+	}
+	if bytes.Contains(res.Output, []byte("\x1b")) {
+		t.Fatalf("expected plain table output by default, got:\n%q", res.Output)
+	}
+
+	colored, err := anydiff.Digest(context.Background(), anydiff.ModeTerraform,
+		anydiff.WithInputPath(fixture),
+		anydiff.WithFormat(anydiff.FormatTable),
+		anydiff.WithColor(true),
+	)
+	if err != nil {
+		t.Fatalf("Digest table with colour: %v", err)
+	}
+	if !bytes.Contains(colored.Output, []byte("\x1b[")) {
+		t.Fatalf("expected escape sequences with WithColor(true), got:\n%s", colored.Output)
+	}
+
+	out, _, err := anydiff.Render(res.Digest, anydiff.FormatTable, 0)
+	if err != nil {
+		t.Fatalf("Render table: %v", err)
+	}
+	if bytes.Contains(out, []byte("\x1b")) || !strings.Contains(string(out), "CHANGES DETECTED") {
+		t.Fatalf("expected plain table from Render, got:\n%q", out)
+	}
+}
+
+func TestUnsupportedFormatListsTable(t *testing.T) {
+	_, err := anydiff.Digest(context.Background(), anydiff.ModeRepo,
+		anydiff.WithInputBytes([]byte("")), anydiff.WithFormat("xml"))
+	if err == nil || !strings.Contains(err.Error(), "(supported: json, markdown, table)") {
+		t.Fatalf("expected supported-format list in error, got %v", err)
 	}
 }

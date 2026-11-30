@@ -1,6 +1,6 @@
-# Anomaly Codes Reference & Additional `type: expr` Rule Catalog
+# Anomaly Codes Reference & Additional Rule Catalog
 
-This document is the authoritative reference for every **built-in anomaly code** across `anydiff`'s three adapters (**Terraform/OpenTofu**, **Kubernetes**, and **Repository Git Diffs**), why each condition is flagged as an anomaly, and a curated collection of **additional well-known `type: expr` rules** you can drop directly into `.anydiff.yaml`.
+This document is the authoritative reference for every **built-in anomaly code** across `anydiff`'s three adapters (**Terraform/OpenTofu**, **Kubernetes**, and **Repository Git Diffs**), why each condition is flagged as an anomaly, and a curated collection of **additional well-known rules** you can drop directly into the `rules:` section of `.anydiff.yaml`.
 
 Every triggered code—built-in or custom—is automatically included in `anomaly_glossary` (JSON) and rendered under `### Anomaly Glossary` (Markdown) so reviewers and AI agents always know *why* a finding matters.
 
@@ -15,7 +15,7 @@ Every triggered code—built-in or custom—is automatically included in `anomal
 | `MEDIUM` | `2` | `MEDIUM`, `LOW` |
 | `LOW` | `1` | `LOW` |
 
-Any built-in code can be suppressed (`anomalies.disabled`) or re-ranked (`anomalies.severity_overrides`) in `.anydiff.yaml`.
+Any built-in or rule code can be suppressed (`anomalies.disabled`) or re-ranked (`anomalies.severity_overrides`) in `.anydiff.yaml`. Set `builtin_detectors: false` to turn off all built-in detectors and run only your `rules:`.
 
 ---
 
@@ -66,9 +66,9 @@ Any built-in code can be suppressed (`anomalies.disabled`) or re-ranked (`anomal
 
 ---
 
-## 4. Curated Additional `type: expr` Rules (Community / Opt-In Catalog)
+## 4. Curated Additional Rules (Community / Opt-In Catalog)
 
-All rules below run **in-process via sandboxed `type: expr`**—no external runtime, no `--enable-hooks` required, and each includes `title` + `description` so it elaborates cleanly in `### Anomaly Glossary`.
+All rules below are `type: expr` entries under `rules:`. They run in-process in the `detect` stage after the built-in detectors, need no external runtime or `--enable-hooks`, and each includes `title` + `description` so it elaborates cleanly in `### Anomaly Glossary` (with `source: "rule:<name>"`). See [Writing Rules](user-guide.md#5-writing-rules-rules) to write your own.
 
 Ready-to-use YAML packs live in [`rules/`](../../rules/) (see [`rules/README.md`](../../rules/README.md)):
 
@@ -76,41 +76,41 @@ Ready-to-use YAML packs live in [`rules/`](../../rules/) (see [`rules/README.md`
 * [`rules/kubernetes.yaml`](../../rules/kubernetes.yaml)
 * [`rules/repo.yaml`](../../rules/repo.yaml)
 
-### 4.1 Additional Terraform `type: expr` Rules (`adapter: tf`)
+### 4.1 Additional Terraform Rules (`adapter: tf`)
 
-| Custom Code | Severity | Stage | Purpose |
-| :--- | :---: | :--- | :--- |
-| **`UNPINNED_GIT_MODULE`** | `HIGH` | `pre_analyze` | Flags fresh Git-sourced modules missing `?ref=` or pointing at `?ref=main`/`?ref=master`. |
-| **`UNPINNED_REGISTRY_MODULE`** | `MEDIUM` | `pre_analyze` | Flags fresh remote registry modules missing an explicit `version_constraint`. |
-| **`HIGH_RISK_FRESH_MODULE_REVIEW`** | `MEDIUM` | `pre_analyze` | Highlights brand-new modules provisioning both `STATEFUL` and `SECURITY` resources for architecture review. |
-| **`IMPORT_WITH_REPLACEMENT`** | `HIGH` | `pre_analyze` | Flags `import {}` blocks simultaneously scheduled for destructive replacement (`actions` includes `delete`). |
-| **`ORPHANED_HIGH_RISK_RESOURCE`** | `MEDIUM` | `pre_analyze` | Flags `removed { lifecycle { destroy = false } }` (`forget`) on `STATEFUL` or `SECURITY` resources so de-managed databases/IAM roles are reviewed. |
-| **`NETWORK_DESTROY_BEFORE_CREATE`** | `HIGH` | `pre_analyze` | Flags `NETWORK` replacements using `destroy_before_create` (traffic outage risk). |
-| **`FORCED_RESOURCE_REPLACEMENT`** | `MEDIUM` | `pre_analyze` | Flags replacements triggered by state taint (`replace_because_tainted`) or `-replace=` CLI flags (`replace_by_request`). |
-| **`PUBLIC_SG_INGRESS`** | `CRITICAL` | `pre_analyze` | Flags updates to `aws_security_group*` resources touching `ingress` or `cidr_blocks` where `0.0.0.0/0` appears in `diff`. |
-| **`WILDCARD_IAM_POLICY_CHANGE`** | `CRITICAL` | `pre_analyze` | Flags `SECURITY` policy/role updates introducing wildcard (`*`) statements in `json_diff` or `diff`. |
-| **`PUBLIC_STATEFUL_EXPOSURE`** | `CRITICAL` | `pre_analyze` | Flags `STATEFUL` updates enabling `publicly_accessible`, `public-read` ACLs, or disabling S3 public-access blocks. |
-| **`STATEFUL_ENCRYPTION_MODIFIED`** | `HIGH` | `pre_analyze` | Flags `STATEFUL` updates modifying `kms_key_id`, `encrypted`, `storage_encrypted`, or `server_side_encryption_configuration`. |
-| **`SENSITIVE_SECRET_ROTATED`** | `MEDIUM` | `pre_analyze` | Flags `STATEFUL`/`SECURITY` updates where a Terraform-redacted sensitive credential rotated (`value_changed: true`). |
-| **`BULK_DELETION_GUARD`** | `CRITICAL` | `post_analyze` | Flags plans deleting 20+ resources at once to prevent accidental environment wipes. |
-| **`BULK_REPLACEMENT_GUARD`** | `HIGH` | `post_analyze` | Flags plans scheduling 10+ replacements at once (high rollout/outage risk). |
+| Custom Code | Severity | Purpose |
+| :--- | :---: | :--- |
+| **`UNPINNED_GIT_MODULE`** | `HIGH` | Flags fresh Git-sourced modules missing `?ref=` or pointing at `?ref=main`/`?ref=master`. |
+| **`UNPINNED_REGISTRY_MODULE`** | `MEDIUM` | Flags fresh remote registry modules missing an explicit `version_constraint`. |
+| **`HIGH_RISK_FRESH_MODULE_REVIEW`** | `MEDIUM` | Highlights brand-new modules provisioning both `STATEFUL` and `SECURITY` resources for architecture review. |
+| **`IMPORT_WITH_REPLACEMENT`** | `HIGH` | Flags `import {}` blocks simultaneously scheduled for destructive replacement (`actions` includes `delete`). |
+| **`ORPHANED_HIGH_RISK_RESOURCE`** | `MEDIUM` | Flags `removed { lifecycle { destroy = false } }` (`forget`) on `STATEFUL` or `SECURITY` resources so de-managed databases/IAM roles are reviewed. |
+| **`NETWORK_DESTROY_BEFORE_CREATE`** | `HIGH` | Flags `NETWORK` replacements using `destroy_before_create` (traffic outage risk). |
+| **`FORCED_RESOURCE_REPLACEMENT`** | `MEDIUM` | Flags replacements triggered by state taint (`replace_because_tainted`) or `-replace=` CLI flags (`replace_by_request`). |
+| **`PUBLIC_SG_INGRESS`** | `CRITICAL` | Flags updates to `aws_security_group*` resources touching `ingress` or `cidr_blocks` where `0.0.0.0/0` appears in `diff`. |
+| **`WILDCARD_IAM_POLICY_CHANGE`** | `CRITICAL` | Flags `SECURITY` policy/role updates introducing wildcard (`*`) statements in `json_diff` or `diff`. |
+| **`PUBLIC_STATEFUL_EXPOSURE`** | `CRITICAL` | Flags `STATEFUL` updates enabling `publicly_accessible`, `public-read` ACLs, or disabling S3 public-access blocks. |
+| **`STATEFUL_ENCRYPTION_MODIFIED`** | `HIGH` | Flags `STATEFUL` updates modifying `kms_key_id`, `encrypted`, `storage_encrypted`, or `server_side_encryption_configuration`. |
+| **`SENSITIVE_SECRET_ROTATED`** | `MEDIUM` | Flags `STATEFUL`/`SECURITY` updates where a Terraform-redacted sensitive credential rotated (`value_changed: true`). |
+| **`BULK_DELETION_GUARD`** | `CRITICAL` | Flags plans deleting 20+ resources at once to prevent accidental environment wipes. |
+| **`BULK_REPLACEMENT_GUARD`** | `HIGH` | Flags plans scheduling 10+ replacements at once (high rollout/outage risk). |
 
-### 4.2 Additional Kubernetes `type: expr` Rules (`adapter: k8s`)
+### 4.2 Additional Kubernetes Rules (`adapter: k8s`)
 
-| Custom Code | Severity | Stage | Purpose |
-| :--- | :---: | :--- | :--- |
-| **`K8S_SINGLE_REPLICA_PROD`** | `MEDIUM` | `pre_analyze` | Flags `Deployment` or `StatefulSet` in a `prod` namespace running with `replicas == 1` (single point of failure). |
-| **`K8S_SECRET_ROTATED_ALERT`** | `MEDIUM` | `pre_analyze` | Flags updated `kind: Secret` objects in diff mode so operators verify pods reload rotated credentials. |
-| **`K8S_CRD_MUTATED`** | `HIGH` | `pre_analyze` | Flags any creation or update of a `CustomResourceDefinition` (cluster-wide API schema impact). |
-| **`K8S_CLUSTER_WIDE_RBAC_CREATED`** | `HIGH` | `pre_analyze` | Flags any newly created `ClusterRole` or `ClusterRoleBinding` for security sign-off. |
-| **`K8S_LARGE_MANIFEST_BLAST_RADIUS`** | `HIGH` | `post_analyze` | Flags diffs deleting 10+ Kubernetes resources in a single change. |
+| Custom Code | Severity | Purpose |
+| :--- | :---: | :--- |
+| **`K8S_SINGLE_REPLICA_PROD`** | `MEDIUM` | Flags `Deployment` or `StatefulSet` in a `prod` namespace running with `replicas == 1` (single point of failure). |
+| **`K8S_SECRET_ROTATED_ALERT`** | `MEDIUM` | Flags updated `kind: Secret` objects in diff mode so operators verify pods reload rotated credentials. |
+| **`K8S_CRD_MUTATED`** | `HIGH` | Flags any creation or update of a `CustomResourceDefinition` (cluster-wide API schema impact). |
+| **`K8S_CLUSTER_WIDE_RBAC_CREATED`** | `HIGH` | Flags any newly created `ClusterRole` or `ClusterRoleBinding` for security sign-off. |
+| **`K8S_LARGE_MANIFEST_BLAST_RADIUS`** | `HIGH` | Flags diffs deleting 10+ Kubernetes resources in a single change. |
 
-### 4.3 Additional Repository `type: expr` Rules (`adapter: repo`)
+### 4.3 Additional Repository Rules (`adapter: repo`)
 
-| Custom Code | Severity | Stage | Purpose |
-| :--- | :---: | :--- | :--- |
-| **`REPO_BINARY_FILE_ADDED`** | `MEDIUM` | `pre_analyze` | Flags binary blobs added to Git (can bloat repo history or smuggle unaudited executables). |
-| **`REPO_LARGE_DIFF_BLAST_RADIUS`** | `MEDIUM` | `post_analyze` | Flags PR diffs touching 50+ files, encouraging reviewers to split oversized PRs. |
-| **`REPO_MULTI_MAJOR_BUMPS`** | `HIGH` | `post_analyze` | Escalates when a single PR bundles 2+ breaking major dependency upgrades together. |
-| **`REPO_ANYDIFF_CONFIG_MODIFIED`** | `HIGH` | `pre_analyze` | Flags edits to `.anydiff.yaml` so PRs cannot silently weaken anomaly thresholds or disable gates without review. |
-| **`REPO_MIGRATION_DELETED`** | `CRITICAL` | `pre_analyze` | Flags deleted `*.sql` / `migrations/*` files, which can break database migration checksum history. |
+| Custom Code | Severity | Purpose |
+| :--- | :---: | :--- |
+| **`REPO_BINARY_FILE_ADDED`** | `MEDIUM` | Flags binary blobs added to Git (can bloat repo history or smuggle unaudited executables). |
+| **`REPO_LARGE_DIFF_BLAST_RADIUS`** | `MEDIUM` | Flags PR diffs touching 50+ files, encouraging reviewers to split oversized PRs. |
+| **`REPO_MULTI_MAJOR_BUMPS`** | `HIGH` | Escalates when a single PR bundles 2+ breaking major dependency upgrades together. |
+| **`REPO_ANYDIFF_CONFIG_MODIFIED`** | `HIGH` | Flags edits to `.anydiff.yaml` so PRs cannot silently weaken anomaly thresholds or disable gates without review. |
+| **`REPO_MIGRATION_DELETED`** | `CRITICAL` | Flags deleted `*.sql` / `migrations/*` files, which can break database migration checksum history. |

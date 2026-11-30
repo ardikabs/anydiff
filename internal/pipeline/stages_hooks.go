@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 
+	"github.com/ardikabs/anydiff/internal/render"
 	"github.com/ardikabs/anydiff/pkg/hook"
 	"github.com/ardikabs/anydiff/pkg/model"
 )
@@ -34,7 +36,7 @@ func (PreClassifyHookStage) Run(ctx context.Context, s *State) error {
 	}
 
 	patchState := &preClassifyPatchState{data: initData}
-	outcome, err := s.Hooks.RunStage(
+	if _, err := s.Hooks.RunStage(
 		ctx,
 		hook.StagePreClassify,
 		s.HookCtx,
@@ -43,12 +45,9 @@ func (PreClassifyHookStage) Run(ctx context.Context, s *State) error {
 		func(_ any, rawResp any) (any, error) {
 			return applyPreClassifyPatch(patchState, rawResp)
 		},
-	)
-	if err != nil {
+	); err != nil {
 		return err
 	}
-	s.Digest.Anomalies = append(s.Digest.Anomalies, outcome.Anomalies...)
-	mergeGlossaryEntries(s.HookGlossary, outcome.Glossary)
 
 	if s.RiskOverrides == nil {
 		s.RiskOverrides = make(map[string]model.RiskTier, len(patchState.data.RiskTierOverrides))
@@ -68,73 +67,36 @@ type PostClassifyHookStage struct{}
 // Name returns the stage identifier.
 func (PostClassifyHookStage) Name() string { return "post_classify_hook" }
 
-// Run invokes post_classify hooks when registered and integrates returned digest edits, anomalies, and glossary entries.
+// Run invokes post_classify hooks when registered, integrates returned digest edits,
+// and records addresses excluded from cross-resource heuristics.
 func (PostClassifyHookStage) Run(ctx context.Context, s *State) error {
 	if !s.Hooks.HasStage(hook.StagePostClassify) {
 		return nil
 	}
-	outcome, err := s.Hooks.RunStage(
-		ctx,
-		hook.StagePostClassify,
-		s.HookCtx,
-		hook.PostClassifyData{Digest: s.Digest},
-		s.Meta,
-		func(current any, rawResp any) (any, error) {
-			nextDigest, hasDigest, err := decodeDigestPatch(rawResp, hook.StagePostClassify, s.Adapter)
-			if err != nil {
-				return nil, err
-			}
-			if !hasDigest {
-				return current, nil
-			}
-			return hook.PostClassifyData{Digest: nextDigest}, nil
-		},
-	)
-	if err != nil {
-		return err
-	}
-	if d, ok := outcome.Data.(hook.PostClassifyData); ok && d.Digest != nil {
-		s.Digest = d.Digest
-	}
-	s.Digest.Anomalies = append(s.Digest.Anomalies, outcome.Anomalies...)
-	mergeGlossaryEntries(s.HookGlossary, outcome.Glossary)
-	return nil
-}
-
-// PreAnalyzeHookStage runs registered pre_analyze hooks prior to built-in anomaly detectors.
-type PreAnalyzeHookStage struct{}
-
-// Name returns the stage identifier.
-func (PreAnalyzeHookStage) Name() string { return "pre_analyze_hook" }
-
-// Run invokes pre_analyze hooks when registered and records heuristic exclusions and anomalies.
-func (PreAnalyzeHookStage) Run(ctx context.Context, s *State) error {
-	if !s.Hooks.HasStage(hook.StagePreAnalyze) {
-		return nil
-	}
-	initData := hook.PreAnalyzeData{
+	guard := snapshotAnomalies(s.Digest)
+	initData := hook.PostClassifyData{
 		Digest:                 s.Digest,
 		ExcludedFromHeuristics: []string{},
 	}
 	outcome, err := s.Hooks.RunStage(
 		ctx,
-		hook.StagePreAnalyze,
+		hook.StagePostClassify,
 		s.HookCtx,
 		initData,
 		s.Meta,
 		func(current any, rawResp any) (any, error) {
-			cur := current.(hook.PreAnalyzeData)
+			cur := current.(hook.PostClassifyData)
 			var rawMap map[string]json.RawMessage
 			ok, err := hook.DecodeData(rawResp, &rawMap)
 			if err != nil {
-				return nil, fmt.Errorf("decode pre_analyze response data: %w", err)
+				return nil, fmt.Errorf("decode post_classify response data: %w", err)
 			}
 			if !ok {
 				return cur, nil
 			}
-			var patch hook.PreAnalyzeData
+			var patch hook.PostClassifyData
 			if _, err := hook.DecodeData(rawResp, &patch); err != nil {
-				return nil, fmt.Errorf("decode pre_analyze payload: %w", err)
+				return nil, fmt.Errorf("decode post_classify payload: %w", err)
 			}
 			if hasNonNullField(rawMap, "digest") && patch.Digest != nil {
 				ensureDigestSlices(patch.Digest, s.Adapter)
@@ -150,10 +112,11 @@ func (PreAnalyzeHookStage) Run(ctx context.Context, s *State) error {
 		return err
 	}
 
-	if d, ok := outcome.Data.(hook.PreAnalyzeData); ok {
+	if d, ok := outcome.Data.(hook.PostClassifyData); ok {
 		if d.Digest != nil {
 			s.Digest = d.Digest
 		}
+		guard.restore(s.Digest)
 		if len(d.ExcludedFromHeuristics) > 0 {
 			s.PreExcluded = make(map[string]struct{}, len(d.ExcludedFromHeuristics))
 			for _, addr := range d.ExcludedFromHeuristics {
@@ -163,48 +126,6 @@ func (PreAnalyzeHookStage) Run(ctx context.Context, s *State) error {
 			}
 		}
 	}
-	s.Digest.Anomalies = append(s.Digest.Anomalies, outcome.Anomalies...)
-	mergeGlossaryEntries(s.HookGlossary, outcome.Glossary)
-	return nil
-}
-
-// PostAnalyzeHookStage runs registered post_analyze hooks after digest finalization.
-type PostAnalyzeHookStage struct{}
-
-// Name returns the stage identifier.
-func (PostAnalyzeHookStage) Name() string { return "post_analyze_hook" }
-
-// Run invokes post_analyze hooks when registered and refreshes policy, glossary, and deterministic ordering.
-func (PostAnalyzeHookStage) Run(ctx context.Context, s *State) error {
-	if !s.Hooks.HasStage(hook.StagePostAnalyze) {
-		return nil
-	}
-	outcome, err := s.Hooks.RunStage(
-		ctx,
-		hook.StagePostAnalyze,
-		s.HookCtx,
-		hook.PostAnalyzeData{Digest: s.Digest},
-		s.Meta,
-		func(current any, rawResp any) (any, error) {
-			nextDigest, hasDigest, err := decodeDigestPatch(rawResp, hook.StagePostAnalyze, s.Adapter)
-			if err != nil {
-				return nil, err
-			}
-			if !hasDigest {
-				return current, nil
-			}
-			return hook.PostAnalyzeData{Digest: nextDigest}, nil
-		},
-	)
-	if err != nil {
-		return err
-	}
-	if d, ok := outcome.Data.(hook.PostAnalyzeData); ok && d.Digest != nil {
-		s.Digest = d.Digest
-	}
-	s.Digest.Anomalies = append(s.Digest.Anomalies, outcome.Anomalies...)
-	mergeGlossaryEntries(s.HookGlossary, outcome.Glossary)
-	RefreshPolicyGlossaryAndSort(s)
 	return nil
 }
 
@@ -219,6 +140,7 @@ func (PreRenderHookStage) Run(ctx context.Context, s *State) error {
 	if !s.Hooks.HasStage(hook.StagePreRender) {
 		return nil
 	}
+	guard := snapshotAnomalies(s.Digest)
 	initPre := hook.PreRenderData{
 		Digest:         s.Digest,
 		Format:         normalizeFormat(s.Format),
@@ -252,8 +174,8 @@ func (PreRenderHookStage) Run(ctx context.Context, s *State) error {
 			}
 			if hasNonNullField(rawMap, "format") && patch.Format != "" {
 				normFmt := strings.ToLower(strings.TrimSpace(patch.Format))
-				if normFmt != "json" && normFmt != "markdown" {
-					return nil, fmt.Errorf("pre_render invalid format %q", patch.Format)
+				if !render.SupportedFormat(normFmt) {
+					return nil, fmt.Errorf("pre_render invalid format %q (supported: %s)", patch.Format, render.SupportedFormatsText)
 				}
 				cur.Format = normFmt
 			}
@@ -270,14 +192,13 @@ func (PreRenderHookStage) Run(ctx context.Context, s *State) error {
 		if d.Digest != nil {
 			s.Digest = d.Digest
 		}
+		guard.restore(s.Digest)
 		if d.Format != "" {
 			s.Format = d.Format
 		}
 		s.MaxOutputBytes = d.MaxOutputBytes
 	}
-	mergeGlossaryEntries(s.HookGlossary, outcome.Glossary)
-	if len(outcome.Anomalies) > 0 || len(outcome.Glossary) > 0 || preMutated {
-		s.Digest.Anomalies = append(s.Digest.Anomalies, outcome.Anomalies...)
+	if preMutated {
 		RefreshPolicyGlossaryAndSort(s)
 	}
 	return nil
@@ -289,7 +210,7 @@ type PostRenderHookStage struct{}
 // Name returns the stage identifier.
 func (PostRenderHookStage) Name() string { return "post_render_hook" }
 
-// Run invokes post_render hooks when registered and updates rendered output or fail-on exit code.
+// Run invokes post_render hooks when registered and updates the rendered output.
 func (PostRenderHookStage) Run(ctx context.Context, s *State) error {
 	if !s.Hooks.HasStage(hook.StagePostRender) {
 		return nil
@@ -331,18 +252,6 @@ func (PostRenderHookStage) Run(ctx context.Context, s *State) error {
 	}
 	if d, ok := outcome.Data.(hook.PostRenderData); ok {
 		s.Output = []byte(d.Output)
-	}
-	mergeGlossaryEntries(s.HookGlossary, outcome.Glossary)
-	if len(outcome.Anomalies) > 0 {
-		s.Digest.Anomalies = append(s.Digest.Anomalies, outcome.Anomalies...)
-		ApplyAnomalyPolicy(s.Digest, s.Config)
-		code, err := evaluateFailOn(s.Digest, s.FailOn)
-		if err != nil {
-			return err
-		}
-		if code != 0 {
-			s.ExitCode = code
-		}
 	}
 	return nil
 }
@@ -421,19 +330,40 @@ func applyPreClassifyPatch(state *preClassifyPatchState, rawResp any) (any, erro
 	return state.data, nil
 }
 
-func decodeDigestPatch(rawResp any, stage hook.Stage, adapter Adapter) (*model.Digest, bool, error) {
-	var patch struct {
-		Digest *model.Digest `json:"digest"`
+// anomalySnapshot holds a deep copy of a digest's anomalies and glossary taken
+// before a transform hook stage. Hooks are transforms only: they can neither
+// raise, suppress, nor rewrite anomalies (suppression belongs to
+// anomalies.disabled). Restoring the snapshot after the stage enforces this for
+// exec/expr digest patches and for in-process Go hooks that mutate the live
+// digest in place alike.
+type anomalySnapshot struct {
+	anomalies []model.Anomaly
+	glossary  map[string]model.AnomalyDescriptor
+}
+
+func snapshotAnomalies(d *model.Digest) anomalySnapshot {
+	if d == nil {
+		return anomalySnapshot{}
 	}
-	ok, err := hook.DecodeData(rawResp, &patch)
-	if err != nil {
-		return nil, false, fmt.Errorf("decode %s response data: %w", stage, err)
+	snap := anomalySnapshot{anomalies: make([]model.Anomaly, len(d.Anomalies))}
+	for i, a := range d.Anomalies {
+		if a.Evidence != nil {
+			a.Evidence = maps.Clone(a.Evidence)
+		}
+		snap.anomalies[i] = a
 	}
-	if !ok || patch.Digest == nil {
-		return nil, false, nil
+	if d.AnomalyGlossary != nil {
+		snap.glossary = maps.Clone(d.AnomalyGlossary)
 	}
-	ensureDigestSlices(patch.Digest, adapter)
-	return patch.Digest, true, nil
+	return snap
+}
+
+func (snap anomalySnapshot) restore(d *model.Digest) {
+	if d == nil {
+		return
+	}
+	d.Anomalies = snap.anomalies
+	d.AnomalyGlossary = snap.glossary
 }
 
 func ensureDigestSlices(d *model.Digest, adapter Adapter) {

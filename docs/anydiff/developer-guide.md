@@ -1,6 +1,6 @@
 # anydiff Developer Guide
 
-This guide covers `anydiff`'s multi-adapter architecture, the stage-by-stage `internal/pipeline` engine, the pluggable `Detector` interface, 6-stage hook payload contracts, and testing/benchmarking conventions.
+This guide covers `anydiff`'s multi-adapter architecture, the stage-by-stage `internal/pipeline` engine, the pluggable `Detector` interface, `rules:` detectors, 4-stage hook payload contracts, and testing/benchmarking conventions.
 
 ---
 
@@ -14,38 +14,39 @@ anydiff/
 ├── pkg/
 │   ├── anydiff/                  # Public Go SDK facade: Digest(ctx, mode, opts...), Render, With* functional options
 │   ├── model/                    # Shared Digest envelope + TerraformChanges, KubernetesChanges, RepoChanges (stdlib only)
-│   ├── config/                   # .anydiff.yaml loader, merge semantics, glob matcher, adapter-scoped hooks
-│   └── hook/                     # 6-stage HookRequest/HookResponse engine (type: exec + type: expr + Go HookFunc)
+│   ├── config/                   # .anydiff.yaml loader, merge semantics, glob matcher, adapter-scoped rules & hooks
+│   ├── hook/                     # 4-stage HookRequest/HookResponse engine (type: exec + type: expr + Go HookFunc)
+│   └── detector/                 # Public Detector interface, DetectContext & Registry (built-ins and SDK Go rules)
 ├── internal/
 │   ├── redact/                   # Generic recursive two-sided union redaction tree & value comparison
 │   ├── diff/                     # Minimal attr diffs, UTF-8 safe truncation, IAM JSON diff, similarity scoring
-│   ├── detector/                 # Domain-agnostic Detector interface, DetectContext & Registry
+│   ├── rule/                     # Wraps rules: entries (expr + exec) and SDK Go detectors for the detect stage
 │   ├── render/                   # Shared deterministic JSON & Markdown renderers + budget trimming framework
-│   ├── pipeline/                 # Adapter interface, Stage interface, shared State, DefaultPipeline (11 stages) & Execute
+│   ├── pipeline/                 # Adapter interface, Stage interface, shared State, DefaultPipeline (9 stages) & Execute
 │   └── adapters/
 │       ├── terraform/            # Slim tfjson decoder, redaction, classification, Markdown/budget, 11 detectors
 │       ├── kubernetes/           # Multi-doc YAML/dir parser, Secret/env redaction, snapshot+diff, 8 detectors
 │       └── repo/                 # Pure unified git-diff parser, secret scrubbing, version/lockfile extractor, 7 detectors
-├── rules/                        # Curated opt-in custom type: expr rule packs (terraform, kubernetes, repo)
+├── rules/                        # Curated opt-in rules: packs (terraform, kubernetes, repo)
 ├── testdata/                     # Synthetic fixtures + golden JSON/Markdown snapshots per adapter
 └── docs/
-    └── anydiff/                  # getting-started.md, user-guide.md, references.md, anomaly-codes.md, hook-data-reference.md, developer-guide.md
+    └── anydiff/                  # getting-started.md, user-guide.md, sdk.md, references.md, anomaly-codes.md, hook-data-reference.md, developer-guide.md
 ```
 
 ### Acyclic Dependency Graph
 
 * `pkg/model`, `internal/redact` → stdlib only
-* `pkg/config`, `pkg/hook`, `internal/detector`, `internal/diff`, `internal/render` → core types only (zero adapter imports)
+* `pkg/config`, `pkg/hook`, `pkg/detector`, `internal/rule`, `internal/diff`, `internal/render` → core types only (zero adapter imports)
 * `internal/pipeline` → core packages only; delegates all domain work through `pipeline.Adapter`
 * `internal/adapters/{terraform,kubernetes,repo}` → implement `pipeline.Adapter` and `detector.Detector`
-* `pkg/anydiff` → public Go facade wiring `pkg/{model,config,hook}` with `internal/pipeline` and built-in adapters
+* `pkg/anydiff` → public Go facade wiring `pkg/{model,config,hook,detector}` with `internal/pipeline`, `internal/rule`, and built-in adapters
 * `cmd/anydiff` → CLI wrapper calling `pkg/anydiff.Digest()`
 
 ---
 
 ## 2. Stage-by-Stage Pipeline (`internal/pipeline/`)
 
-`pipeline.DefaultPipeline()` executes 11 deterministic stages sequentially over a shared `*pipeline.State`:
+`pipeline.DefaultPipeline()` executes 9 deterministic stages sequentially over a shared `*pipeline.State`:
 
 ```mermaid
 flowchart TD
@@ -53,18 +54,18 @@ flowchart TD
     B --> C["2. PreClassifyHookStage (pre_classify)"]
     C --> D["3. ClassifyStage (Adapter.Classify)"]
     D --> E["4. PostClassifyHookStage (post_classify)"]
-    E --> F["5. PreAnalyzeHookStage (pre_analyze)"]
-    F --> G["6. DetectStage (DetectorRegistry.RunAll)"]
-    G --> H["7. FinalizeDigestStage (Policy -> Adapter.Finalize -> Triggered Glossary -> Sort)"]
-    H --> I["8. PostAnalyzeHookStage (post_analyze)"]
-    I --> J["9. PreRenderHookStage (pre_render)"]
-    J --> K["10. RenderStage (Budget Trim -> JSON / Markdown -> fail-on ExitCode)"]
-    K --> L["11. PostRenderHookStage (post_render)"]
+    E --> F["5. DetectStage (built-in detectors, then rules:)"]
+    F --> G["6. FinalizeDigestStage (Policy -> Adapter.Finalize -> Triggered Glossary -> Sort)"]
+    G --> H["7. PreRenderHookStage (pre_render)"]
+    H --> I["8. RenderStage (Budget Trim -> JSON / Markdown -> fail-on ExitCode)"]
+    I --> J["9. PostRenderHookStage (post_render)"]
 ```
+
+The detect stage runs one `detector.Registry` per run, composed in `pkg/anydiff` by `rule.NewRegistry`: a clone of the adapter's built-in registry (unless `builtin_detectors: false`), followed by the adapter's `rules:` in declaration order. Each detector sees the anomalies raised before it in `DetectContext.Anomalies`.
 
 ### Implementing a New Adapter (`pipeline.Adapter`)
 
-Every adapter implements `internal/pipeline/adapter.go`:
+Every adapter implements `internal/pipeline/adapter.go`. Adapters have no separate `Analyze` entry point; the SDK and tests both run them through `pipeline.Execute`:
 
 * `Name() string` — canonical adapter ID (`terraform`, `kubernetes`, `repo`, ...).
 * `Redact(s *State) error` — mandatory secret redaction before any hook or detector runs.
@@ -90,6 +91,7 @@ Every adapter emits the exact same outer JSON structure:
   "has_changes": true,
   "metadata": {
     "adapter": "terraform",
+    "tool": "terraform",
     "tool_version": "1.9.8",
     "format_version": "1.2",
     "analyzer_version": "0.1.0",
@@ -104,20 +106,25 @@ Every adapter emits the exact same outer JSON structure:
 }
 ```
 
-* `anomaly_glossary` (`omitempty`) is populated exclusively with descriptors for codes actually present in `anomalies` (built-in descriptors merged with hook descriptors, with hook entries taking precedence).
+* `anomaly_glossary` (`omitempty`) is populated exclusively with descriptors for codes actually present in `anomalies` (built-in descriptors merged with rule descriptors, with rule entries taking precedence).
 
 ---
 
-## 4. Pluggable `Detector` Interface (`internal/detector/`)
+## 4. Pluggable `Detector` Interface (`pkg/detector/`)
 
 ```go
 type DetectContext struct {
+    Ctx               context.Context
     Adapter           string
     Digest            *model.Digest
     Config            *config.Config
     RiskTierOverrides map[string]model.RiskTier
     Explained         map[string]struct{}
     AdapterData       any
+    Anomalies         []model.Anomaly                    // findings raised so far
+    Hook              hook.HookContext                   // envelope context for rules
+    Meta              map[string]any                     // read-only hook meta
+    Glossary          map[string]model.AnomalyDescriptor // run-time descriptors (exec rules)
 }
 
 type Detector interface {
@@ -131,7 +138,9 @@ type Detector interface {
   * `internal/adapters/terraform/detectors` (11 detectors)
   * `internal/adapters/kubernetes/detectors` (8 detectors)
   * `internal/adapters/repo/detectors` (7 detectors)
-* Adding a new built-in detector: add the code constant in `pkg/model/{terraform,kubernetes,repo}.go`, implement `Detector` with a complete `AnomalyDescriptor`, register it in the adapter's `DefaultRegistry()`, add unit & golden tests, and document it in [docs/anydiff/anomaly-codes.md](anomaly-codes.md).
+* Built-in detectors are optional. Teams carry their own rules on demand (config `rules:` such as `rules/*.yaml`, or Go detectors through the SDK) and can run them alongside the built-ins or on their own. To turn the built-ins off, set `builtin_detectors: false` in `.anydiff.yaml` (or `cfg.DisableBuiltinDetectors = true` from Go); to turn off individual codes, list them under `anomalies.disabled`. See [Built-in Detectors and Policy](user-guide.md#built-in-detectors-and-policy).
+* `pkg/detector` is public: SDK users implement `Detector` and register it with `anydiff.WithDetector`. `rule.External` wraps each one so it sees a copy of the run state (no `AdapterData`), its anomalies are normalized, its descriptors default to `source: "rule:<Name()>"`, and panics become errors. SDK detectors run after the built-ins and config rules.
+* `internal/rule` wraps each `rules:` entry as a `Detector` named `rule:<name>`. `Descriptors()` returns the rule's glossary entry with `source: "rule:<name>"`; exec rules may add more through `DetectContext.Glossary`.
 
 ---
 
@@ -142,11 +151,12 @@ type Detector interface {
 ```json
 {
   "schema_version": "1",
-  "stage": "pre_analyze",
+  "stage": "post_classify",
   "context": {
     "adapter": "kubernetes",
     "input_hash": "sha256:...",
-    "tool_version": "kubernetes",
+    "tool": "kubernetes",
+    "tool_version": "",
     "format_version": "yaml/v1",
     "analyzer_version": "0.1.0",
     "format": "json",
@@ -166,8 +176,6 @@ type Detector interface {
 {
   "action": "continue",
   "message": "",
-  "anomalies": [],
-  "glossary": {},
   "data": null,
   "meta": {}
 }
@@ -176,13 +184,13 @@ type Detector interface {
 | Stage | `data` Fields | Typical Mutations |
 | :--- | :--- | :--- |
 | `pre_classify` | `resources`, `drift`, `outputs`, `checks`, `prior_modules`, `drop_addresses`, `risk_tier_overrides`, `extra` | Drop noisy addresses, override risk tiers, extra scrubbing, set `meta` |
-| `post_classify` | `digest` | Inspect/patch classified digest, append anomalies + `glossary` |
-| `pre_analyze` | `digest`, `excluded_from_heuristics` | Emit custom resource-level anomalies + `glossary` (protects from collapsing!), exclude addresses from heuristics |
-| `post_analyze` | `digest` | Cross-anomaly correlation, custom plan-level anomalies + `glossary`, `abort` gates |
+| `post_classify` | `digest`, `excluded_from_heuristics` | Inspect/patch classified digest, exclude addresses from heuristics |
 | `pre_render` | `digest`, `format`, `max_output_bytes` | Final digest/format tweaks before budget trimming |
 | `post_render` | `output`, `format`, `truncated`, `exit_code` | Wrap/transform rendered output string, emit audit logs/metrics |
 
-For complete per-stage mutability rules, `type: expr` vs. `type: exec` response semantics, and every adapter's exact `pre_classify`, `changes`, and `stats` schemas, see [Hook & Data Schema Reference](hook-data-reference.md).
+Hooks cannot change anomalies: `PostClassifyHookStage` and `PreRenderHookStage` snapshot `Digest.Anomalies` and `AnomalyGlossary` before running hooks and restore them afterwards. This covers `digest` patches from exec/expr hooks and in-process Go `HookFunc`s that mutate the live `*model.Digest` they receive. Rules receive the same `HookRequest` with `stage: "detect"` and `data: {digest, anomalies}`.
+
+For complete per-stage mutability rules, the exec rule response, `type: expr` vs. `type: exec` response semantics, and every adapter's exact `pre_classify`, `changes`, and `stats` schemas, see [Hook & Data Schema Reference](hook-data-reference.md).
 
 ---
 

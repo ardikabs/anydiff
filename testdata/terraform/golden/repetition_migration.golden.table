@@ -1,0 +1,35 @@
+anydiff Summary · terraform
+
+ ● CHANGES DETECTED   1 anomaly · highest HIGH
+
+Tool terraform 1.9.8 · Format 1.2 · Analyzer 0.1.0
+
+╭───────────────────────────────────╮
+│ create │ delete │ total_evaluated │
+│ ───────────────────────────────── │
+│      2 │      2 │               4 │
+╰───────────────────────────────────╯
+
+Anomalies (1) · 1 HIGH
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ SEVERITY │ CODE                            │ ADDRESS                            │ TIER    │ SUMMARY                            │
+│ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ HIGH     │ INCOMPLETE_REPETITION_MIGRATION │ module.network.aws_subnet.isolated │ NETWORK │ Repetition mode switched on        │
+│          │                                 │                                    │         │ module.network.aws_subnet.isolated │
+│          │                                 │                                    │         │ without moved blocks (2 delete, 2  │
+│          │                                 │                                    │         │ create).                           │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Anomaly Glossary (1)
+╭─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ CODE                            │ TITLE                │ SOURCE  │ DESCRIPTION                    │ RECOMMENDATION              │
+│ ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ INCOMPLETE_REPETITION_MIGRATION │ Incomplete           │ builtin │ A resource switched between    │ Add moved blocks to migrate │
+│                                 │ Repetition Migration │         │ count and for_each (or         │ existing state instances    │
+│                                 │                      │         │ single-instance) without moved │ across count/for_each       │
+│                                 │                      │         │ blocks, causing Terraform to   │ repetition modes without    │
+│                                 │                      │         │ delete old state instances and │ destruction.                │
+│                                 │                      │         │ create new ones.               │                             │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Details: re-run with -f markdown or -f json for per-change details and evidence.

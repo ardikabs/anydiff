@@ -1,6 +1,6 @@
 # Custom Rules (`rules/`)
 
-This directory contains curated, **opt-in custom rule packs** implemented with sandboxed `type: expr` hooks. They live **outside** `anydiff`'s 26 built-in detectors so you can enable, customize, or copy only the governance policies that fit your team.
+This directory contains curated, **opt-in custom rule packs** written as sandboxed `type: expr` entries under the top-level `rules:` key. They run in the detect stage after `anydiff`'s 26 built-in detectors, and live **outside** them so you can enable, customize, or copy only the governance policies that fit your team.
 
 ## Available Rule Packs
 
@@ -25,6 +25,6 @@ anydiff k8s --base old.yaml -i new.yaml -c rules/kubernetes.yaml -f markdown --f
 git diff origin/main...HEAD | anydiff repo -c rules/repo.yaml -f markdown --fail-on HIGH
 ```
 
-Or copy individual entries from these files into your repository's `.anydiff.yaml` (a single `.anydiff.yaml` can combine `adapter: tf`, `adapter: k8s`, and `adapter: repo` rules together).
+Or copy individual entries into the `rules:` list of your repository's `.anydiff.yaml` (a single `.anydiff.yaml` can combine `adapter: tf`, `adapter: k8s`, and `adapter: repo` rules together). Rule names must be unique within one config.
 
-See [docs/anydiff/anomaly-codes.md](../docs/anydiff/anomaly-codes.md) for built-in and custom anomaly codes, [docs/anydiff/references.md](../docs/anydiff/references.md) for all `.anydiff.yaml` / `type: expr` / `type: exec` hook fields (including `set_meta`), and [docs/anydiff/hook-data-reference.md](../docs/anydiff/hook-data-reference.md) for the exact `data` field schemas available in `when:` expressions for each adapter.
+See [docs/anydiff/anomaly-codes.md](../docs/anydiff/anomaly-codes.md) for built-in and custom anomaly codes, [docs/anydiff/user-guide.md](../docs/anydiff/user-guide.md#5-writing-rules-rules) for writing your own rules, [docs/anydiff/references.md](../docs/anydiff/references.md) for all `.anydiff.yaml` and `rules:` fields, and [docs/anydiff/hook-data-reference.md](../docs/anydiff/hook-data-reference.md) for the exact `data.digest` and `data.anomalies` fields available in `when:` expressions for each adapter.

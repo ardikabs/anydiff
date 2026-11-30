@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"path"
 
-	"github.com/ardikabs/anydiff/internal/detector"
 	"github.com/ardikabs/anydiff/internal/pipeline"
+	"github.com/ardikabs/anydiff/pkg/detector"
 	"github.com/ardikabs/anydiff/pkg/hook"
 	"github.com/ardikabs/anydiff/pkg/model"
 )
@@ -32,7 +32,7 @@ func (Adapter) InputMeta(rawInput any) pipeline.InputMetadata {
 	}
 	return pipeline.InputMetadata{
 		InputHash:     diff.InputHash,
-		ToolVersion:   "git",
+		Tool:          "git",
 		FormatVersion: "unified-diff",
 	}
 }
@@ -44,7 +44,7 @@ func (Adapter) Redact(s *pipeline.State) error {
 		return fmt.Errorf("diff is nil")
 	}
 	s.Digest = model.NewRepoDigest()
-	s.Digest.Metadata.ToolVersion = "git"
+	s.Digest.Metadata.Tool = "git"
 	s.Digest.Metadata.FormatVersion = "unified-diff"
 
 	redactedSecrets := RedactDiff(diff, s.Digest)
@@ -183,14 +183,14 @@ func (Adapter) ApplyPreClassifyPatch(s *pipeline.State, data hook.PreClassifyDat
 func (Adapter) Classify(s *pipeline.State) error {
 	as := getAdapterState(s)
 	ensureRepoChanges(s.Digest)
-	Classify(as.Files, s.RiskOverrides, s.Digest)
+	classify(as.Files, s.RiskOverrides, s.Digest)
 	return nil
 }
 
 // BuildDetectContext prepares the Repo detector context for DetectStage.
 func (Adapter) BuildDetectContext(s *pipeline.State) *detector.DetectContext {
 	as := getAdapterState(s)
-	return BuildDetectContext(as.RedactedSecrets, s.Digest, s.Config, s.RiskOverrides, s.PreExcluded)
+	return buildDetectContext(as.RedactedSecrets, s.Digest, s.Config, s.RiskOverrides, s.PreExcluded)
 }
 
 // DefaultDetectors returns the 7 built-in Repository anomaly detectors.
