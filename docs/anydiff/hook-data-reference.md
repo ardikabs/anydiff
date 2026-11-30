@@ -203,6 +203,8 @@ Empty `stdout` means no findings. Rule anomalies then go through `anomalies.disa
 
 ## 3. Shared `data.digest` Schema (`schema_version: "1"`)
 
+`dropped` (omitted when empty) lists, per hook in run order, the input addresses each `pre_classify` hook removed (through `drop_where` or `drop_addresses`); only addresses present in the input are counted, each once. Later digest patches cannot change it.
+
 `tool` names what produced the input: `terraform` or `opentofu` (from the plan's `opentofu_version`) for `tf`, `kubernetes` for `k8s`, and `git` for `repo`. `tool_version` holds that tool's version when the input records it (Terraform/OpenTofu plans), and is empty for `k8s` and `repo`. The same two fields appear in the hook `context`.
 
 In `post_classify`, `detect` (rules), and `pre_render`, `data.digest` uses the same schema as `anydiff <tf|k8s|repo> --format json`, but its contents depend on the stage. In `post_classify` and `detect` it is not yet collapsed or filtered, so `has_changes` covers every classified change and `anomalies` holds only findings recorded before `detect` (rules read the detector findings from `data.anomalies`). In `pre_render` it is collapsed, filtered, and carries every anomaly.
@@ -221,7 +223,8 @@ In `post_classify`, `detect` (rules), and `pre_render`, `data.digest` uses the s
     "redacted_fields_count": 0,
     "truncated": false,
     "omitted_count": 0,
-    "extra": {}
+    "extra": {},
+    "dropped": [{"hook": "drop-monitoring-updates", "count": 2, "addresses": ["..."]}]
   },
   "stats": {},
   "anomalies": [],
