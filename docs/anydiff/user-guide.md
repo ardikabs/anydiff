@@ -207,6 +207,8 @@ rules:
 
 Rules are how a team raises findings in its own terms: its own code, title, summary, and recommendation. They are declared under the top-level `rules:` key and run in the pipeline's `detect` stage, right after the built-in detectors, in declaration order.
 
+Rules are the only way to raise findings, and most teams need nothing else. To shape data, gate a run, or integrate with other systems, see [Do I Need a Hook?](#do-i-need-a-hook).
+
 ```text
 Parse ─▶ Secret Redaction ─▶ [pre_classify] ─▶ Classify ─▶ [post_classify]
                           ─▶ Detect (built-in detectors, then rules:) ─▶ Finalize (policy, collapse, --filter)
@@ -340,7 +342,95 @@ Hooks transform data and integrate with other systems; they cannot raise, remove
 | `pre_render` | Edit the final digest, switch format, or change `max_output_bytes`. |
 | `post_render` | Rewrite or post the rendered output. |
 
-Any hook can `abort` the run or set shared `meta`. For the exact JSON schemas of every stage's `data` payload and `HookResponse.data` patch rules, see the [Hook & Data Schema Reference](hook-data-reference.md).
+Any hook can `abort` the run or set shared `meta`. What else a hook can do depends on its type:
+
+| Hook type | Can do | Runs |
+| :--- | :--- | :--- |
+| `type: expr` | `action` (`continue` / `abort`, with `message`) and `set_meta` when its `when` matches, and on `pre_classify` only, dropping items with `drop_where`. It cannot override risk tiers, scrub values, set `excluded_from_heuristics`, or edit the digest, format, or output. | Always (sandboxed) |
+| `type: exec` | Everything an `expr` hook can, plus a stage-specific `data` patch (the edits in the stage table above). | Only with `--enable-hooks` (config) or via `--hook <stage>=<command>` |
+| Go `HookFunc` (SDK) | Same as `exec`, in process. | Always (registered in code) |
+
+#### Dropping Noise with `drop_where`
+
+A `pre_classify` `expr` hook can drop noisy items conditionally. `drop_where` is checked against every entry in `data.resources` and `data.drift`, with `.` as the item; `context`, `data`, and `meta` stay reachable, and `when` (optional here) gates the whole hook. Matching items are removed before classification, so changes, stats, detectors, and rules never see them.
+
+```yaml
+hooks:
+  pre_classify:
+    - name: drop-monitoring-updates
+      adapter: tf
+      type: expr
+      drop_where: '.module_address startsWith "module.monitoring" && "update" in .actions'
+
+    - name: drop-generated-dashboards
+      adapter: k8s
+      type: expr
+      drop_where: '.type == "ConfigMap" && .name startsWith "grafana-dashboard-" && .module_address != "prod"'
+
+    - name: drop-docs
+      adapter: repo
+      type: expr
+      when: 'meta.docs_pr ?? false'
+      drop_where: '.address startsWith "docs/"'
+```
+
+Every adapter uses the same item fields:
+
+| Field | `tf` | `k8s` | `repo` |
+| :--- | :--- | :--- | :--- |
+| `.address` | Resource address | Object address | File path |
+| `.module_address` | Module address | Namespace | Directory |
+| `.type` | Resource type | Kind | File category |
+| `.name` | Resource name | Object name | File name |
+| `.actions` | Plan actions | `create` / `update` / `delete` / `inspect` | Diff status |
+
+Drops are never silent. Every hook that removes something, of any type and whether through `drop_where`, `drop_addresses`, or a rewritten list, is listed in `metadata.dropped` with the addresses it removed, and the reports show `Dropped 3 by hook drop-monitoring-updates` (table) or `- **Dropped by hooks:** …` (Markdown), so a reviewer can see what a PR's config hid.
+
+**For more flexibility, use a `type: exec` hook.** `drop_where` only matches items against fields already in the payload. An `exec` hook (or a Go hook in the SDK) can decide from anything: an ownership file, a service catalog, a change ticket, or an API. It can return `drop_addresses`, `risk_tier_overrides`, and edited resources in `pre_classify`, set `excluded_from_heuristics` in `post_classify`, and patch the digest or output in later stages. Config-defined `exec` hooks run only with `--enable-hooks`, so keep them to trusted pipelines.
+
+For a single run, `--filter` narrows the output to one prefix; to silence a finding, use `anomalies.disabled`.
+
+For the exact JSON schemas of every stage's `data` payload and `HookResponse.data` patch rules, see the [Hook & Data Schema Reference](hook-data-reference.md).
+
+### Do I Need a Hook?
+
+Usually not. Hooks are optional: if you only want findings in your team's own terms, `rules:` is all you need. Rules decide what gets reported; hooks control the data, the flow, and integrations.
+
+| You want to… | Use | Hook type |
+| :--- | :--- | :--- |
+| Raise a finding with your own code, severity, and recommendation | A [rule](#5-writing-rules-rules) | — (no hook) |
+| Silence or re-rank a finding | `anomalies.disabled` / `anomalies.severity_overrides` | — (no hook) |
+| Tag the run with context that later hooks or rules read | Any hook with `set_meta` | `expr`, `exec`, or Go |
+| Stop the run (for example, production changes without a ticket) | Any hook with `action: abort` | `expr`, `exec`, or Go |
+| Drop noisy addresses by a condition | A `pre_classify` hook with `drop_where` | `expr`, `exec`, or Go |
+| Drop by outside knowledge, override risk tiers, or scrub extra values before classification | A `pre_classify` hook | `exec` or Go |
+| Keep addresses away from the built-in detectors | A `post_classify` hook (`excluded_from_heuristics`) | `exec` or Go |
+| Adjust the digest, format, or output budget just before rendering | A `pre_render` hook | `exec` or Go |
+| Send results elsewhere: wrap the output, audit logs, metrics, chat | A `post_render` hook | `exec` or Go |
+
+Only the first five rows work from plain YAML without `--enable-hooks`. Anything that changes data or talks to other systems needs an `exec` hook (gated by `--enable-hooks`, so not for untrusted PRs) or an in-process Go hook.
+
+Hooks and rules compose through `meta`: a hook records context, and a rule turns it into a finding. Rules read `meta` but cannot write it.
+
+```yaml
+hooks:
+  post_classify:
+    - name: mark-prod
+      adapter: tf
+      type: expr
+      when: 'any(data.digest.changes?.destructions?.replacements ?? [], {.address startsWith "module.prod."})'
+      set_meta:
+        prod_touched: true
+
+rules:
+  - name: prod-replacement
+    adapter: tf
+    when: 'meta.prod_touched ?? false'
+    code: TEAM_PROD_REPLACEMENT
+    severity: HIGH
+    summary: "This plan replaces resources in the prod module."
+    recommendation: "Get sign-off from the prod owners before applying."
+```
 
 ### Security Model
 

@@ -64,7 +64,7 @@ Every hook at every stage, and every rule in the `detect` stage, receives a `Hoo
 | Reads `schema_version`, `stage`, `context`, `data`, `meta` | Yes (via JSON-normalized expr env) | Yes (JSON on `stdin`) |
 | Can emit `action` (`continue` / `abort`) & `message` | Yes (`action:`, `message:`) | Yes (`action`, `message`) |
 | Can emit `meta` | Yes (static `set_meta:`) | Yes (dynamic `meta{}`) |
-| Can emit `response.data` | **No** (`expr` hooks never construct `response.data`) | **Yes** (stage-specific partial patch in `data{}`) |
+| Can emit `response.data` | **Only `drop_addresses`**, through `drop_where` on `pre_classify` | **Yes** (stage-specific partial patch in `data{}`) |
 
 Hooks cannot raise, remove, or rewrite anomalies. A `digest` patch in `post_classify` or `pre_render` keeps the existing `anomalies` and `anomaly_glossary`; whatever the patch puts there is ignored. Findings come only from built-in detectors and `rules:` (Section 2.3), and suppression belongs to `anomalies.disabled`.
 
@@ -134,7 +134,8 @@ Hooks cannot raise, remove, or rewrite anomalies. A `digest` patch in `post_clas
 #### `pre_classify` Patch Rules
 
 - **No synthetic additions:** Returning a brand-new `address` in `resources` (or `drift`/`outputs`/`checks`) does not insert a new item; adapters match returned entries against already-parsed addresses.
-- **Dropping items:** Add addresses to `drop_addresses` (for Terraform outputs, either `"output.<name>"` or `"<name>"` works) or omit them when returning a modified `resources`/`drift`/`outputs`/`checks` list.
+- **Dropping items:** Add addresses to `drop_addresses` (for Terraform outputs, either `"output.<name>"` or `"<name>"` works) or omit them when returning a modified `resources`/`drift`/`outputs`/`checks` list. Both ways are recorded in `metadata.dropped`. `drop_addresses` does not remove items from `data.resources`, so later hooks in the same stage still see them; the first hook to drop an address gets the credit.
+- **Rejected patches:** a patch with an invalid `risk_tier_overrides` value is rejected whole, so under `on_error: warn` or `ignore` none of its drops or overrides apply.
 - **Editing `before`/`after`:** Supported by `terraform` (`resources`, `drift`, `outputs`) and `kubernetes` (`resources` when `before`/`after` is a JSON object). `repo` ignores `before`/`after` edits and only applies file filtering and `risk_tier` overrides.
 - **Overriding `risk_tier`:** Either set `risk_tier_overrides: {"<address>": "STATEFUL"}` (highest precedence) or modify `risk_tier` on an item inside a returned `resources` list. Valid values: `STATEFUL`, `SECURITY`, `NETWORK`, `STANDARD`.
 
@@ -203,6 +204,8 @@ Empty `stdout` means no findings. Rule anomalies then go through `anomalies.disa
 
 ## 3. Shared `data.digest` Schema (`schema_version: "1"`)
 
+`dropped` (omitted when empty) lists, per hook in run order, the input addresses each `pre_classify` hook removed, through `drop_where`, `drop_addresses`, or a rewritten `resources`/`drift`/`outputs`/`checks` list that leaves them out; only addresses present in the input are counted, each once, and outputs are listed as `output.<name>`. Later digest patches cannot change it.
+
 `tool` names what produced the input: `terraform` or `opentofu` (from the plan's `opentofu_version`) for `tf`, `kubernetes` for `k8s`, and `git` for `repo`. `tool_version` holds that tool's version when the input records it (Terraform/OpenTofu plans), and is empty for `k8s` and `repo`. The same two fields appear in the hook `context`.
 
 In `post_classify`, `detect` (rules), and `pre_render`, `data.digest` uses the same schema as `anydiff <tf|k8s|repo> --format json`, but its contents depend on the stage. In `post_classify` and `detect` it is not yet collapsed or filtered, so `has_changes` covers every classified change and `anomalies` holds only findings recorded before `detect` (rules read the detector findings from `data.anomalies`). In `pre_render` it is collapsed, filtered, and carries every anomaly.
@@ -221,7 +224,8 @@ In `post_classify`, `detect` (rules), and `pre_render`, `data.digest` uses the s
     "redacted_fields_count": 0,
     "truncated": false,
     "omitted_count": 0,
-    "extra": {}
+    "extra": {},
+    "dropped": [{"hook": "drop-monitoring-updates", "count": 2, "addresses": ["..."]}]
   },
   "stats": {},
   "anomalies": [],

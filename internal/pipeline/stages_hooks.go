@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
+	"sort"
 	"strings"
 
 	"github.com/ardikabs/anydiff/internal/render"
@@ -36,17 +38,26 @@ func (PreClassifyHookStage) Run(ctx context.Context, s *State) error {
 	}
 
 	patchState := &preClassifyPatchState{data: initData}
+	drops := newDropRecorder()
 	if _, err := s.Hooks.RunStage(
 		ctx,
 		hook.StagePreClassify,
 		s.HookCtx,
 		patchState.data,
 		s.Meta,
-		func(_ any, rawResp any) (any, error) {
-			return applyPreClassifyPatch(patchState, rawResp)
+		func(hookName string, _ any, rawResp any) (any, error) {
+			before := liveAddresses(patchState.data)
+			next, err := applyPreClassifyPatch(patchState, rawResp)
+			if err == nil {
+				drops.record(hookName, before, liveAddresses(patchState.data))
+			}
+			return next, err
 		},
 	); err != nil {
 		return err
+	}
+	if s.Digest != nil {
+		s.Digest.Metadata.Dropped = drops.groups(liveAddresses(patchState.data))
 	}
 
 	if s.RiskOverrides == nil {
@@ -84,7 +95,7 @@ func (PostClassifyHookStage) Run(ctx context.Context, s *State) error {
 		s.HookCtx,
 		initData,
 		s.Meta,
-		func(current any, rawResp any) (any, error) {
+		func(_ string, current any, rawResp any) (any, error) {
 			cur := current.(hook.PostClassifyData)
 			var rawMap map[string]json.RawMessage
 			ok, err := hook.DecodeData(rawResp, &rawMap)
@@ -153,7 +164,7 @@ func (PreRenderHookStage) Run(ctx context.Context, s *State) error {
 		s.HookCtx,
 		initPre,
 		s.Meta,
-		func(current any, rawResp any) (any, error) {
+		func(_ string, current any, rawResp any) (any, error) {
 			cur := current.(hook.PreRenderData)
 			var rawMap map[string]json.RawMessage
 			ok, err := hook.DecodeData(rawResp, &rawMap)
@@ -227,7 +238,7 @@ func (PostRenderHookStage) Run(ctx context.Context, s *State) error {
 		s.HookCtx,
 		initPost,
 		s.Meta,
-		func(current any, rawResp any) (any, error) {
+		func(_ string, current any, rawResp any) (any, error) {
 			cur := current.(hook.PostRenderData)
 			var rawMap map[string]json.RawMessage
 			ok, err := hook.DecodeData(rawResp, &rawMap)
@@ -276,6 +287,17 @@ func applyPreClassifyPatch(state *preClassifyPatchState, rawResp any) (any, erro
 		return nil, fmt.Errorf("decode pre_classify payload: %w", err)
 	}
 
+	// Validate everything before touching state, so a rejected patch (for
+	// example under on_error: warn) leaves no partial drops or overrides behind.
+	tiers := make(map[string]model.RiskTier, len(patch.RiskTierOverrides))
+	for addr, tier := range patch.RiskTierOverrides {
+		parsed, okTier := model.ParseRiskTier(string(tier))
+		if !okTier {
+			return nil, fmt.Errorf("invalid risk_tier override %q for %q", tier, addr)
+		}
+		tiers[addr] = parsed
+	}
+
 	if _, hasDrop := rawMap["drop_addresses"]; hasDrop {
 		state.data.DropAddresses = append(state.data.DropAddresses, patch.DropAddresses...)
 	}
@@ -283,13 +305,7 @@ func applyPreClassifyPatch(state *preClassifyPatchState, rawResp any) (any, erro
 		if state.data.RiskTierOverrides == nil {
 			state.data.RiskTierOverrides = make(map[string]model.RiskTier)
 		}
-		for addr, tier := range patch.RiskTierOverrides {
-			parsed, okTier := model.ParseRiskTier(string(tier))
-			if !okTier {
-				return nil, fmt.Errorf("invalid risk_tier override %q for %q", tier, addr)
-			}
-			state.data.RiskTierOverrides[addr] = parsed
-		}
+		maps.Copy(state.data.RiskTierOverrides, tiers)
 	}
 	if _, hasRes := rawMap["resources"]; hasRes {
 		if patch.Resources == nil {
@@ -339,6 +355,7 @@ func applyPreClassifyPatch(state *preClassifyPatchState, rawResp any) (any, erro
 type anomalySnapshot struct {
 	anomalies []model.Anomaly
 	glossary  map[string]model.AnomalyDescriptor
+	dropped   []model.DroppedByHook
 }
 
 func snapshotAnomalies(d *model.Digest) anomalySnapshot {
@@ -355,6 +372,10 @@ func snapshotAnomalies(d *model.Digest) anomalySnapshot {
 	if d.AnomalyGlossary != nil {
 		snap.glossary = maps.Clone(d.AnomalyGlossary)
 	}
+	for _, g := range d.Metadata.Dropped {
+		g.Addresses = append([]string{}, g.Addresses...)
+		snap.dropped = append(snap.dropped, g)
+	}
 	return snap
 }
 
@@ -364,6 +385,7 @@ func (snap anomalySnapshot) restore(d *model.Digest) {
 	}
 	d.Anomalies = snap.anomalies
 	d.AnomalyGlossary = snap.glossary
+	d.Metadata.Dropped = snap.dropped
 }
 
 func ensureDigestSlices(d *model.Digest, adapter Adapter) {
@@ -396,4 +418,89 @@ func mergeGlossaryEntries(dst, src map[string]model.AnomalyDescriptor) {
 	for code, desc := range src {
 		dst[code] = desc
 	}
+}
+
+// liveAddresses returns the addresses still present in a pre_classify payload:
+// every resource, drift entry, output (as output.<name>), and check that is
+// neither dropped through drop_addresses nor left out of a rewritten collection.
+// Adapters keep only items from their original input, so this set can only
+// shrink across hooks, except when a later rewrite puts an item back.
+func liveAddresses(data hook.PreClassifyData) map[string]bool {
+	dropped := make(map[string]bool, len(data.DropAddresses))
+	for _, a := range data.DropAddresses {
+		dropped[a] = true
+	}
+	live := make(map[string]bool)
+	add := func(addr string, aliases ...string) {
+		if dropped[addr] {
+			return
+		}
+		for _, a := range aliases {
+			if dropped[a] {
+				return
+			}
+		}
+		live[addr] = true
+	}
+	for _, r := range data.Resources {
+		add(r.Address)
+	}
+	for _, r := range data.Drift {
+		add(r.Address)
+	}
+	for name := range data.Outputs {
+		add("output."+name, name)
+	}
+	for _, c := range data.Checks {
+		add(c.Address)
+	}
+	return live
+}
+
+// dropRecorder attributes every address removed during pre_classify, whether
+// through drop_addresses or by rewriting a collection without it, to the hook
+// whose patch removed it.
+type dropRecorder struct {
+	removedBy map[string]string
+	order     []string
+}
+
+func newDropRecorder() *dropRecorder {
+	return &dropRecorder{removedBy: make(map[string]string)}
+}
+
+func (r *dropRecorder) record(hookName string, before, after map[string]bool) {
+	for addr := range before {
+		if after[addr] {
+			continue
+		}
+		if _, ok := r.removedBy[addr]; ok {
+			continue
+		}
+		r.removedBy[addr] = hookName
+		if !slices.Contains(r.order, hookName) {
+			r.order = append(r.order, hookName)
+		}
+	}
+}
+
+// groups returns the drops per hook in run order, leaving out any address a
+// later rewrite brought back (still present in final).
+func (r *dropRecorder) groups(final map[string]bool) []model.DroppedByHook {
+	byHook := make(map[string][]string)
+	for addr, name := range r.removedBy {
+		if !final[addr] {
+			byHook[name] = append(byHook[name], addr)
+		}
+	}
+	var out []model.DroppedByHook
+	for _, name := range r.order {
+		addrs := byHook[name]
+		if len(addrs) == 0 {
+			continue
+		}
+		sort.Strings(addrs)
+		out = append(out, model.DroppedByHook{Hook: name, Count: len(addrs), Addresses: addrs})
+	}
+	return out
 }

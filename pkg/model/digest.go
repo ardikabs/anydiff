@@ -155,6 +155,16 @@ type Metadata struct {
 	Truncated           bool           `json:"truncated"`
 	OmittedCount        int            `json:"omitted_count"`
 	Extra               map[string]any `json:"extra,omitempty"`
+	// Dropped records, per hook and in run order, the input addresses that
+	// pre_classify hooks removed before classification.
+	Dropped []DroppedByHook `json:"dropped,omitempty"`
+}
+
+// DroppedByHook lists the input addresses one pre_classify hook dropped.
+type DroppedByHook struct {
+	Hook      string   `json:"hook"`
+	Count     int      `json:"count"`
+	Addresses []string `json:"addresses"`
 }
 
 // Sortable is implemented by adapter-specific Changes payloads for deterministic ordering.
@@ -240,6 +250,13 @@ func (d *Digest) Clone() *Digest {
 		dst.Metadata.Extra = make(map[string]any, len(d.Metadata.Extra))
 		for k, v := range d.Metadata.Extra {
 			dst.Metadata.Extra[k] = v
+		}
+	}
+	if len(d.Metadata.Dropped) > 0 {
+		dst.Metadata.Dropped = make([]DroppedByHook, len(d.Metadata.Dropped))
+		for i, g := range d.Metadata.Dropped {
+			g.Addresses = append([]string{}, g.Addresses...)
+			dst.Metadata.Dropped[i] = g
 		}
 	}
 	if cloner, ok := d.Changes.(Cloneable); ok && cloner != nil {

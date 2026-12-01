@@ -230,7 +230,7 @@ func TestExecHookEnableGateEmptyStdoutTimeoutAndOnError(t *testing.T) {
 		HookContext{},
 		map[string]any{"tag": "init"},
 		map[string]any{},
-		func(_ any, raw any) (any, error) {
+		func(_ string, _ any, raw any) (any, error) {
 			var m map[string]any
 			if _, err := DecodeData(raw, &m); err != nil {
 				return nil, err
