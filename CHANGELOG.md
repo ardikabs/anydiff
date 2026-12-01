@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.3.0](https://github.com/ardikabs/anydiff/compare/v0.2.0...v0.3.0) (2026-12-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* hook.Runner.RunStage's updateData callback now receives the hook name as its first argument.
+
+### chore
+
+* release as minor bump ([07f3b49](https://github.com/ardikabs/anydiff/commit/07f3b49aa780d1c044d0d80181e0bbfce17767fe))
+
+
+### Features
+
+* expr drop_where clause ([#7](https://github.com/ardikabs/anydiff/issues/7)) ([608988b](https://github.com/ardikabs/anydiff/commit/608988bb34c8ede1f502be35e0b59fed44bc3062))
+
 ## [0.2.0](https://github.com/ardikabs/anydiff/compare/v0.1.1...v0.2.0) (2026-11-30)
 
 
