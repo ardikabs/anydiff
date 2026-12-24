@@ -105,7 +105,7 @@ func sharedFlags(inputUsage string) []cli.Flag {
 			Name:    "format",
 			Aliases: []string{"f"},
 			Value:   "json",
-			Usage:   "Output format: json, markdown, or table",
+			Usage:   "Output format: json, markdown, table, or sarif",
 		},
 		&cli.BoolFlag{
 			Name:  "no-color",
@@ -146,6 +146,10 @@ func sharedFlags(inputUsage string) []cli.Flag {
 		&cli.BoolFlag{
 			Name:  "enable-hooks",
 			Usage: "Opt-in gate required to execute type: exec hooks and rules declared in .anydiff.yaml",
+		},
+		&cli.BoolFlag{
+			Name:  "fail-fast",
+			Usage: "Stop the run on any custom rule problem instead of warning on stderr",
 		},
 		&cli.StringSliceFlag{
 			Name:  "hook",
@@ -230,6 +234,7 @@ func executeAdapterCommand(
 		anydiff.WithFilter(cmd.String("filter")),
 		anydiff.WithVerboseDiffs(cmd.Bool("verbose-diffs")),
 		anydiff.WithEnableConfigExecHooks(cmd.Bool("enable-hooks")),
+		anydiff.WithFailFast(cmd.Bool("fail-fast")),
 		anydiff.WithHookStderr(stderr),
 	}
 

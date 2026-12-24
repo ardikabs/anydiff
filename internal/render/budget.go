@@ -20,15 +20,16 @@ const (
 	FormatJSON     = "json"
 	FormatMarkdown = "markdown"
 	FormatTable    = "table"
+	FormatSARIF    = "sarif"
 )
 
 // SupportedFormatsText lists the accepted formats for error messages.
-const SupportedFormatsText = "json, markdown, table"
+const SupportedFormatsText = "json, markdown, table, sarif"
 
 // SupportedFormat reports whether format is one RenderWithOptions accepts by name.
 func SupportedFormat(format string) bool {
 	switch format {
-	case FormatJSON, FormatMarkdown, FormatTable:
+	case FormatJSON, FormatMarkdown, FormatTable, FormatSARIF:
 		return true
 	default:
 		return false
@@ -47,8 +48,8 @@ func RenderWithBudget(d *model.Digest, format string, maxOutputBytes int, adapte
 	return RenderWithOptions(d, format, maxOutputBytes, Options{}, adapters...)
 }
 
-// RenderWithOptions renders d in the requested format ("json", "markdown" or
-// "table"; "" means json), returning (bytes, truncated, error).
+// RenderWithOptions renders d in the requested format ("json", "markdown",
+// "table" or "sarif"; "" means json), returning (bytes, truncated, error).
 func RenderWithOptions(d *model.Digest, format string, maxOutputBytes int, opts Options, adapters ...Adapter) ([]byte, bool, error) {
 	adapter := firstAdapter(adapters)
 	switch format {
@@ -64,6 +65,8 @@ func RenderWithOptions(d *model.Digest, format string, maxOutputBytes int, opts 
 		return renderWithBudgetMeta(d, 0, nil, func(dig *model.Digest) ([]byte, error) {
 			return encodeTableRaw(dig, opts)
 		})
+	case FormatSARIF:
+		return renderWithBudgetMeta(d, 0, nil, encodeSARIF)
 	default:
 		return nil, false, fmt.Errorf("unsupported format %q (supported: %s)", format, SupportedFormatsText)
 	}

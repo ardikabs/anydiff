@@ -151,7 +151,7 @@ func TestFreshVsExistingModuleFixture(t *testing.T) {
 	for _, a := range digest.Anomalies {
 		if a.Code == model.AnomalyStandaloneNewResource {
 			if a.Address == "random_id.suffix" {
-				t.Fatal("allowlisted random_id.suffix should not emit STANDALONE_NEW_RESOURCE")
+				t.Fatal("allowlisted random_id.suffix should not emit TF_STANDALONE_NEW_RESOURCE")
 			}
 			if a.Address == "aws_s3_bucket.adhoc_exports" && a.Severity == model.SeverityHigh {
 				hasNewAnomaly = true
@@ -533,7 +533,7 @@ func TestTriggeredGlossaryWithoutHooks(t *testing.T) {
 		t.Fatalf("expected anomaly_glossary omitted on clean plan JSON: %s", string(cleanJSON))
 	}
 
-	// 2. Built-in plan triggers ONLY OUT_OF_BAND_DRIFT -> glossary contains ONLY OUT_OF_BAND_DRIFT.
+	// 2. Built-in plan triggers ONLY TF_OUT_OF_BAND_DRIFT -> glossary contains ONLY TF_OUT_OF_BAND_DRIFT.
 	sensPlan, err := ParseFile("../../../testdata/terraform/sensitive_redaction.json")
 	if err != nil {
 		t.Fatalf("parse sensitive: %v", err)
@@ -543,10 +543,10 @@ func TestTriggeredGlossaryWithoutHooks(t *testing.T) {
 		t.Fatalf("expected strictly 1 triggered glossary entry, got %+v", sensDigest.AnomalyGlossary)
 	}
 	if _, ok := sensDigest.AnomalyGlossary[model.AnomalyOutOfBandDrift]; !ok {
-		t.Fatalf("expected OUT_OF_BAND_DRIFT in glossary, got %+v", sensDigest.AnomalyGlossary)
+		t.Fatalf("expected TF_OUT_OF_BAND_DRIFT in glossary, got %+v", sensDigest.AnomalyGlossary)
 	}
 	if _, ok := sensDigest.AnomalyGlossary[model.AnomalyCountIndexShift]; ok {
-		t.Fatal("untriggered COUNT_INDEX_SHIFT must not appear in anomaly_glossary")
+		t.Fatal("untriggered TF_COUNT_INDEX_SHIFT must not appear in anomaly_glossary")
 	}
 }
 
@@ -654,7 +654,7 @@ func TestTerraformMarkdownAndBudgetEnforcement(t *testing.T) {
 	if len(mdOut) > 1300 {
 		t.Fatalf("expected Markdown length <= 1300, got %d\n%s", len(mdOut), string(mdOut))
 	}
-	if !strings.Contains(string(mdOut), "**Truncated:**") || !strings.Contains(string(mdOut), "DESTRUCTIVE_STATEFUL_CHANGE") {
+	if !strings.Contains(string(mdOut), "**Truncated:**") || !strings.Contains(string(mdOut), "TF_DESTRUCTIVE_STATEFUL_CHANGE") {
 		t.Fatalf("expected truncation notice and preserved anomaly in Markdown:\n%s", string(mdOut))
 	}
 

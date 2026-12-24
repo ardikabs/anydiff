@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "anydiff",
+          "version": "0.1.0",
+          "informationUri": "https://github.com/ardikabs/anydiff",
+          "rules": [
+            {
+              "id": "TF_STANDALONE_NEW_RESOURCE",
+              "name": "TfStandaloneNewResource",
+              "shortDescription": {
+                "text": "Standalone New Root Resource"
+              },
+              "fullDescription": {
+                "text": "A non-allowlisted resource is being created directly in the root module instead of inside a reusable module."
+              },
+              "help": {
+                "text": "Encapsulate root resources inside a reusable module unless intentionally standalone."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "deprecatedIds": [
+                "STANDALONE_NEW_RESOURCE"
+              ],
+              "properties": {
+                "tags": [
+                  "anydiff",
+                  "terraform"
+                ],
+                "source": "builtin",
+                "security-severity": "5.5"
+              }
+            },
+            {
+              "id": "TF_STANDALONE_RESOURCE_CHANGE",
+              "name": "TfStandaloneResourceChange",
+              "shortDescription": {
+                "text": "Standalone Root Resource Change"
+              },
+              "fullDescription": {
+                "text": "An existing non-allowlisted resource defined directly in the root module is being updated, replaced, or deleted."
+              },
+              "help": {
+                "text": "Verify root-level infrastructure changes directly or migrate to a module."
+              },
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "deprecatedIds": [
+                "STANDALONE_RESOURCE_CHANGE"
+              ],
+              "properties": {
+                "tags": [
+                  "anydiff",
+                  "terraform"
+                ],
+                "source": "builtin",
+                "security-severity": "2.0"
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "TF_STANDALONE_NEW_RESOURCE",
+          "ruleIndex": 0,
+          "level": "error",
+          "message": {
+            "text": "New resource aws_s3_bucket.adhoc_exports created directly in root module outside any module."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "aws_s3_bucket.adhoc_exports",
+                  "kind": "resource"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "severity": "HIGH",
+            "risk_tier": "STATEFUL",
+            "module_managed": false,
+            "recommendation": "Encapsulate root resources inside a reusable module unless intentionally standalone."
+          }
+        },
+        {
+          "ruleId": "TF_STANDALONE_RESOURCE_CHANGE",
+          "ruleIndex": 1,
+          "level": "note",
+          "message": {
+            "text": "Root-level standalone resource aws_instance.legacy_bastion is being updated."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "aws_instance.legacy_bastion",
+                  "kind": "resource"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "severity": "LOW",
+            "risk_tier": "STANDARD",
+            "module_managed": false,
+            "recommendation": "Verify root-level infrastructure changes directly or migrate to a module."
+          }
+        }
+      ],
+      "properties": {
+        "adapter": "terraform",
+        "tool": "terraform",
+        "tool_version": "1.9.8",
+        "format_version": "1.2",
+        "has_changes": true,
+        "stats": {
+          "create": 7,
+          "delete": 0,
+          "drift": 0,
+          "forget": 0,
+          "formatting_only_skipped": 0,
+          "import": 0,
+          "moved": 0,
+          "no_op_skipped": 0,
+          "replace": 0,
+          "total_evaluated": 8,
+          "update": 1
+        }
+      }
+    }
+  ]
+}

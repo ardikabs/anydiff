@@ -82,7 +82,7 @@ Hooks cannot raise, remove, or rewrite anomalies. A `digest` patch in `post_clas
 | :--- | :--- | :--- | :--- |
 | **`pre_classify`** | `resources`, `drift`, `outputs`, `checks`, `prior_modules`, `drop_addresses`, `risk_tier_overrides`, `extra` | `drop_addresses`, `risk_tier_overrides`, `resources`, `drift`, `outputs`, `checks`, `prior_modules` (`extra` is not patched) | `drop_addresses` appends; `risk_tier_overrides` merges by address; `resources`/`drift`/`outputs`/`checks`/`prior_modules` replace the working list/map when present. |
 | **`post_classify`** | `digest`, `excluded_from_heuristics` | `digest`, `excluded_from_heuristics` | Non-null `digest` replaces `State.Digest` except `anomalies` and `anomaly_glossary`, which are kept; `excluded_from_heuristics` appends and excludes those addresses from built-in heuristic detectors. |
-| **`pre_render`** | `digest`, `format`, `max_output_bytes` | `digest`, `format`, `max_output_bytes` | Non-null `digest` replaces `State.Digest` except `anomalies` and `anomaly_glossary`, which are kept (triggers policy/glossary/sort refresh); `format` must be `"json"`, `"markdown"`, or `"table"` (CLI colour follows the original `--format` flag, so switching to `table` in a hook gives plain output); `max_output_bytes >= 0` overrides byte cap (`0` = unlimited). |
+| **`pre_render`** | `digest`, `format`, `max_output_bytes` | `digest`, `format`, `max_output_bytes` | Non-null `digest` replaces `State.Digest` except `anomalies` and `anomaly_glossary`, which are kept (triggers policy/glossary/sort refresh); `format` must be `"json"`, `"markdown"`, `"table"`, or `"sarif"` (CLI colour follows the original `--format` flag, so switching to `table` in a hook gives plain output); `max_output_bytes >= 0` overrides byte cap (`0` = unlimited). |
 | **`post_render`** | `output`, `format`, `truncated`, `exit_code` | `output` only (`format`, `truncated`, `exit_code` are read-only) | Presence of `"output"` replaces the final bytes written to `stdout`. |
 
 ### 2.1 `pre_classify` Payload Details
@@ -185,10 +185,10 @@ Every rule under `rules:` receives a `HookRequest` with `stage: "detect"` and th
 ```json
 {
   "anomalies": [
-    { "code": "ENV_FILE_COMMITTED", "severity": "CRITICAL", "address": "config/.env", "summary": "..." }
+    { "code": "REPO_ENV_FILE_COMMITTED", "severity": "CRITICAL", "address": "config/.env", "summary": "..." }
   ],
   "glossary": {
-    "ENV_FILE_COMMITTED": { "title": "...", "description": "..." }
+    "REPO_ENV_FILE_COMMITTED": { "title": "...", "description": "..." }
   }
 }
 ```
@@ -238,7 +238,7 @@ In `post_classify`, `detect` (rules), and `pre_render`, `data.digest` uses the s
 
 | Field | Type | Notes |
 | :--- | :--- | :--- |
-| `code` | `string` | Uppercase anomaly identifier (e.g. `DESTRUCTIVE_STATEFUL_CHANGE`). |
+| `code` | `string` | Uppercase anomaly identifier (e.g. `TF_DESTRUCTIVE_STATEFUL_CHANGE`). |
 | `severity` | `string` | `CRITICAL`, `HIGH`, `MEDIUM`, or `LOW`. |
 | `address` | `string` | Affected resource address, file path, or custom label. |
 | `module_managed` | `bool` | `true` when `address` starts with `module.` (or set by detector). |

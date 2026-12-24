@@ -85,31 +85,91 @@ Tool terraform 1.9.8 · Format 1.2 · Analyzer 0.1.0
 ╰───────────────────────────────────╯
 
 Anomalies (1) · 1 HIGH
-╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ SEVERITY │ CODE                            │ ADDRESS                            │ TIER    │ SUMMARY                            │
-│ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
-│ HIGH     │ INCOMPLETE_REPETITION_MIGRATION │ module.network.aws_subnet.isolated │ NETWORK │ Repetition mode switched on        │
-│          │                                 │                                    │         │ module.network.aws_subnet.isolated │
-│          │                                 │                                    │         │ without moved blocks (2 delete, 2  │
-│          │                                 │                                    │         │ create).                           │
-╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ SEVERITY │ CODE                               │ ADDRESS                            │ TIER    │ SUMMARY                            │
+│ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ HIGH     │ TF_INCOMPLETE_REPETITION_MIGRATION │ module.network.aws_subnet.isolated │ NETWORK │ Repetition mode switched on        │
+│          │                                    │                                    │         │ module.network.aws_subnet.isolated │
+│          │                                    │                                    │         │ without moved blocks (2 delete, 2  │
+│          │                                    │                                    │         │ create).                           │
+╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
 Anomaly Glossary (1)
-╭─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ CODE                            │ TITLE                │ SOURCE  │ DESCRIPTION                    │ RECOMMENDATION              │
-│ ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
-│ INCOMPLETE_REPETITION_MIGRATION │ Incomplete           │ builtin │ A resource switched between    │ Add moved blocks to migrate │
-│                                 │ Repetition Migration │         │ count and for_each (or         │ existing state instances    │
-│                                 │                      │         │ single-instance) without moved │ across count/for_each       │
-│                                 │                      │         │ blocks, causing Terraform to   │ repetition modes without    │
-│                                 │                      │         │ delete old state instances and │ destruction.                │
-│                                 │                      │         │ create new ones.               │                             │
-╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ CODE                               │ TITLE                │ SOURCE  │ DESCRIPTION                    │ RECOMMENDATION              │
+│ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ TF_INCOMPLETE_REPETITION_MIGRATION │ Incomplete           │ builtin │ A resource switched between    │ Add moved blocks to migrate │
+│                                    │ Repetition Migration │         │ count and for_each (or         │ existing state instances    │
+│                                    │                      │         │ single-instance) without moved │ across count/for_each       │
+│                                    │                      │         │ blocks, causing Terraform to   │ repetition modes without    │
+│                                    │                      │         │ delete old state instances and │ destruction.                │
+│                                    │                      │         │ create new ones.               │                             │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
 Details: re-run with -f markdown or -f json for per-change details and evidence.
 ```
 
-In a terminal, the status badge and the severities are coloured (CRITICAL bold red, HIGH red, MEDIUM yellow, LOW dim). Colour turns on only when `stdout` is a terminal, so piped or redirected output stays plain. Set `NO_COLOR` or pass `--no-color` to turn it off. JSON and Markdown output never contain colour.
+In a terminal, the status badge and the severities are coloured (CRITICAL bold red, HIGH red, MEDIUM yellow, LOW dim). Colour turns on only when `stdout` is a terminal, so piped or redirected output stays plain. Set `NO_COLOR` or pass `--no-color` to turn it off. JSON, Markdown, and SARIF output never contain colour.
+
+### SARIF Output (`-f sarif`)
+
+`-f sarif` writes a [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html) log with one result per anomaly, so findings can be loaded into SARIF viewers and aggregators. Each distinct anomaly code becomes a rule: the rule `id` is the anomaly code, and its description and help text come from the glossary. The result `level` follows the anomaly severity (`CRITICAL` and `HIGH` map to `error`, `MEDIUM` to `warning`, `LOW` to `note`), including any `anomalies.severity_overrides`.
+
+`--max-output-bytes` does not apply to `-f sarif`: findings are never dropped. `--fail-on` and its exit codes work the same as for the other formats. See [SARIF Output](anomaly-codes.md#6-sarif-output) for the full field mapping and location rules.
+
+```bash
+# Repository diff -> SARIF file for a SARIF upload step
+git diff origin/main...HEAD | anydiff repo -f sarif > anydiff.sarif
+
+anydiff tf -i testdata/terraform/repetition_migration.json -f sarif
+```
+
+GitHub code scanning only displays results with a physical file location, so only repo file findings appear there. See [Behavior Notes](anomaly-codes.md#66-behavior-notes) for the details.
+
+Abridged output of the second command (descriptions, `evidence`, `stats`, and some other fields are omitted):
+
+```json
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "anydiff",
+          "rules": [
+            {
+              "id": "TF_INCOMPLETE_REPETITION_MIGRATION",
+              "name": "TfIncompleteRepetitionMigration",
+              "shortDescription": { "text": "Incomplete Repetition Migration" },
+              "defaultConfiguration": { "level": "error" },
+              "deprecatedIds": ["INCOMPLETE_REPETITION_MIGRATION"],
+              "properties": { "tags": ["anydiff", "terraform"], "source": "builtin", "security-severity": "8.0" }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "TF_INCOMPLETE_REPETITION_MIGRATION",
+          "ruleIndex": 0,
+          "level": "error",
+          "message": { "text": "Repetition mode switched on module.network.aws_subnet.isolated without moved blocks (2 delete, 2 create)." },
+          "locations": [
+            {
+              "logicalLocations": [
+                { "fullyQualifiedName": "module.network.aws_subnet.isolated", "kind": "resource" }
+              ]
+            }
+          ],
+          "properties": { "severity": "HIGH", "risk_tier": "NETWORK", "module_managed": true }
+        }
+      ],
+      "properties": { "adapter": "terraform", "tool": "terraform", "tool_version": "1.9.8", "has_changes": true }
+    }
+  ]
+}
+```
 
 ### AI Agent Two-Step Drill-Down Workflow
 
@@ -133,24 +193,25 @@ Instead of feeding megabytes of raw plans or diffs into an LLM context window:
 | :--- | :---: | :--- | :--- |
 | `--input` | `-i` | `-` (stdin) | Input file path (or directory for `anydiff k8s`). |
 | `--base` | `-b` | `""` | *(`anydiff k8s` only)* Base manifest file or directory to diff against `--input`. |
-| `--format` | `-f` | `json` | Output format: `json`, `markdown`, or `table`. See [Table View](#table-view--f-table). |
+| `--format` | `-f` | `json` | Output format: `json`, `markdown`, `table`, or `sarif`. See [Table View](#table-view--f-table) and [SARIF Output](#sarif-output--f-sarif). |
 | `--no-color` | — | `false` | Disable colour in `table` output. Colour is on only when `stdout` is a terminal and `NO_COLOR` is unset or empty. |
 | `--config` | `-c` | `""` | Path to `.anydiff.yaml`. |
 | `--filter` | — | `""` | Clean boundary prefix filter (address, namespace/kind, or file path). |
 | `--collapse-threshold` | — | `5` | Collapse repetitive identical changes at or above this count (`0` disables). |
 | `--max-diff-bytes` | — | `4096` | Max serialized bytes per resource diff before UTF-8 safe truncation (`0` = unlimited). |
-| `--max-output-bytes` | — | `0` | Global output byte cap (`0` = unlimited). Preserves `metadata`, `stats`, `anomalies`, and `anomaly_glossary`. |
+| `--max-output-bytes` | — | `0` | Global output byte cap (`0` = unlimited). Preserves `metadata`, `stats`, `anomalies`, and `anomaly_glossary`. Does not apply to `-f table` or `-f sarif`. |
 | `--verbose-diffs` | — | `false` | Include full before/after values for `STANDARD` updates and formatting-only diffs. |
 | `--fail-on` | — | `""` | Exit with code `2` if any anomaly meets or exceeds `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`. |
 | `--enable-hooks` | — | `false` | Opt-in gate required to execute `type: exec` hooks and rules declared in `.anydiff.yaml`. |
+| `--fail-fast` | — | `false` | Stop the run on any custom rule problem instead of warning on `stderr`. See [Rule Problems and Fail-Fast](#rule-problems-and-fail-fast). |
 | `--hook` | — | `""` | Repeatable ad-hoc trusted `exec` hook in `<stage>=<command>` form. |
 
 ### Streams & Exit Codes
 
-* **`stdout`:** Exclusively contains the rendered JSON, Markdown, or table digest.
+* **`stdout`:** Exclusively contains the rendered JSON, Markdown, table, or SARIF digest.
 * **`stderr`:** Exclusively contains warnings, hook and rule stderr, and errors.
 * **`0`:** Success (or `--help` / `--version`).
-* **`1`:** Flag, parse, config, runtime, hook, or rule error / `abort`.
+* **`1`:** Flag, parse, config, runtime, or hook error / `abort`. Also a rule problem under `--fail-fast`, `rules_fail_fast`, or `on_error: fail`.
 * **`2`:** Analysis succeeded (`stdout` populated), and at least one anomaly met or exceeded `--fail-on`. Without `--fail-on`, `anydiff` never returns exit code `2`.
 
 ---
@@ -175,7 +236,7 @@ thresholds:
 
 anomalies:
   disabled:
-    - STANDALONE_RESOURCE_CHANGE
+    - TF_STANDALONE_RESOURCE_CHANGE
   severity_overrides:
     K8S_UNPINNED_IMAGE: HIGH
 
@@ -183,7 +244,7 @@ rules:
   - name: unpinned-git-module
     adapter: tf
     when: 'any(data.digest.changes.creations.fresh_modules, {(.source ?? "") startsWith "git::" && !((.source ?? "") contains "?ref=")})'
-    code: UNPINNED_GIT_MODULE
+    code: TF_UNPINNED_GIT_MODULE
     severity: HIGH
     title: "Unpinned Git Module Source"
     description: "Fresh Terraform modules fetched over Git without an immutable ?ref= can silently drift."
@@ -224,7 +285,7 @@ Parse ─▶ Secret Redaction ─▶ [pre_classify] ─▶ Classify ─▶ [post
 | `type` | both | `expr` (default) or `exec`. |
 | `when` | `expr` | Required boolean expression. The rule raises one anomaly when it is `true`. |
 | `command`, `timeout`, `env` | `exec` | Executable argv, timeout (default `5s`), and extra environment variables. |
-| `on_error` | both | `fail` (default), `warn`, or `ignore`. |
+| `on_error` | both | `warn` (default), `ignore`, or `fail`. See [Rule Problems and Fail-Fast](#rule-problems-and-fail-fast). |
 | `code`, `severity`, `summary` | both | Required for `expr`. For `exec`, defaults for anomalies that leave them out. |
 | `address`, `risk_tier`, `recommendation` | both | Optional anomaly fields (also defaults for `exec`). |
 | `title`, `description` | both | Glossary entry for `code` (`title` defaults to the code, `description` to `summary`). |
@@ -271,7 +332,7 @@ rules:
     adapter: repo
     type: exec
     command: ["python3", "check_env.py"]
-    code: ENV_FILE_COMMITTED
+    code: REPO_ENV_FILE_COMMITTED
     severity: CRITICAL
     title: "Dotenv File Committed"
     description: "Committing .env files frequently leaks credentials into repository history."
@@ -281,6 +342,78 @@ rules:
 ```bash
 git diff origin/main...HEAD | anydiff repo -c .anydiff.yaml --enable-hooks --fail-on CRITICAL
 ```
+
+### Rule Problems and Fail-Fast
+
+A rule that does not work must not go unnoticed, and must never crash `anydiff`. Every problem with an `expr` or `exec` rule is printed on `stderr`, except runtime problems of a rule with `on_error: ignore`, which are silenced unless `--fail-fast` is on. By default the run then continues: the digest is rendered and the exit code is unchanged.
+
+| Problem | Found | Default | `--fail-fast` |
+| :--- | :--- | :--- | :--- |
+| `when` names a field that does not exist (see [The Field Check](#the-field-check)) | Config load | Warning; the rule still runs | Error; the run stops before the input is parsed |
+| `when` does not compile | Config load | Error; the rule is skipped | Error; the run stops |
+| `expr` evaluation error | Detect stage | Error; the rule raises nothing | Error; the run stops |
+| `exec` rule fails: non-zero exit, timeout, invalid `stdout` JSON, or invalid anomalies | Detect stage | Error; the rule raises nothing | Error; the run stops |
+| Panic while handling a rule | Config load or detect stage | Recovered and reported (`panicked: ...`); a rule that panics at load is skipped, like one that does not compile | Recovered, error; the run stops |
+
+Not problems: an `exec` rule skipped because `--enable-hooks` is missing only prints its usual `skipping config exec rule` line, even under `--fail-fast`. Invalid config structure (YAML errors, a missing `code`, an unknown `type`, a bad `on_error`, duplicate rule names) is a config error and always fails the run.
+
+**Choosing how strict to be.** Two settings decide whether a problem stops the run:
+
+* **Per rule, `on_error`** (default `warn`; hooks differ, see below): `warn` prints the problem and continues, `ignore` stays silent about errors raised while the rule runs, and `fail` stops the run on any problem with that rule.
+* **For the whole run, `--fail-fast`** or `rules_fail_fast: true` at the top level of `.anydiff.yaml`. Either turns it on; a `true` in the config cannot be turned off from the CLI. Fail-fast wins over `on_error`, including `ignore`.
+
+**In CI, turn fail-fast on.** By default a broken rule only prints a warning, so a CI gate such as `--fail-on HIGH` still passes when a rule it relies on cannot run. Set `rules_fail_fast: true` in the CI config (or pass `--fail-fast`) so a broken rule fails the job.
+
+| `on_error` | Default | `--fail-fast` |
+| :--- | :--- | :--- |
+| `warn` (default) | Printed; the run continues | Printed; the run stops |
+| `ignore` | Runtime problems are silent; load-time problems are still printed; the run continues | Printed; the run stops |
+| `fail` | Printed; the run stops | Printed; the run stops |
+
+Load-time problems (an unknown field, a `when` that does not compile) are printed even with `on_error: ignore`, because a rule that never ran should not be silent. When a problem is fatal, `anydiff` still reports each one, then exits `1` with a summary line and no stack trace. Every rule is checked at load, so all load-time problems appear first. A problem found while a rule runs stops the run at once, so later rules do not run:
+
+```text
+$ terraform show -json tfplan | anydiff tf -c .anydiff.yaml --fail-fast
+anydiff: rule "flag-s3-update": unknown field "updatez" in data.digest.changes (known: creations, destructions, drift, failed_checks, moves, output_changes, updates)
+anydiff tf: rule "flag-s3-update" stopped the run (fail-fast); 1 rule problem reported
+```
+
+The summary line names the rule whose problem stopped the run and why: `(fail-fast)`, or `(on_error: fail)` when only that rule's own setting made the problem fatal. It does not repeat the problem. The count covers every problem reported so far, warnings included, so it can be higher than the number of rules that stopped the run. A runtime stop looks the same:
+
+```text
+$ terraform show -json tfplan | anydiff tf -c .anydiff.yaml --enable-hooks
+anydiff: rule "flaky-exec": command failed: exit status 3
+anydiff tf: rule "flaky-exec" stopped the run (on_error: fail); 1 rule problem reported
+```
+
+**Hooks and Go detectors are unchanged.** `on_error` for hooks still defaults to `fail`, and `--fail-fast` does not cover hook failures. A Go detector registered with `anydiff.WithDetector` still aborts the run when it returns an error or panics.
+
+#### The Field Check
+
+An `expr` rule is compiled once, before any input is read. A misspelled field such as `data.digest.changes.updatez` would otherwise evaluate to `null` and the rule would never fire, with no sign that anything is wrong. To catch it, `anydiff` also checks each field the `when` reads against the data shape of the adapter being run, and reports unknown ones:
+
+```text
+anydiff: rule "flag-s3-update": unknown field "updatez" in data.digest.changes (known: creations, destructions, drift, failed_checks, moves, output_changes, updates)
+```
+
+By default this is a warning and the rule still runs, since it may fire for other reasons. A `when` that does not compile is reported too, and by default the rule is skipped. Both are fatal under `--fail-fast` or `on_error: fail`. In the reported path, `[]` stands for any list element and `<key>` for any map key.
+
+The check follows `a.b.c`, `a?.b`, `a["b"]`, `a[0]`, the `.field` and `#.field` forms inside predicates (`any`, `all`, `filter`, `count`, and so on), and `let` and `??`. A list keeps its element type through `filter`, `sort`, `sortBy`, `reverse`, `take`, and slicing (`a[1:3]`), and `first`, `last`, `find`, and `findLast` return one element, so `any(sortBy(data.digest.changes.drift, .address), {.adress == "x"})` is caught. It works from the schema of the digest, not from your data, so a field that is empty and left out of the JSON is still known. It adds no cost when a rule evaluates.
+
+A rule without `adapter:` runs on every adapter, so it is checked against the adapter being run. If the unknown field exists on another adapter, the message says so, and it is only a warning: it never stops the run, even under `--fail-fast` or `on_error: fail`, because the rule may be written for several adapters. A field that no adapter has is a real typo and is treated like any other unknown field:
+
+```text
+anydiff: rule "flag-s3-update": unknown field "files" in data.digest.changes (known: creations, destructions, drift, failed_checks, moves, output_changes, updates) (rule has no adapter:; set adapter: repo if it targets one adapter only)
+```
+
+**What the check cannot see.** It cannot look inside free-form values, so a typo there goes unreported:
+
+* The contents of `meta`, `data.digest.metadata.extra`, and the `evidence` and `key_attributes` maps of anomalies and resources.
+* Attribute values (`before`, `after`, `value`) in diffs.
+* Map keys, such as the attribute names under `diff` and the keys of `stats` (`data.digest.stats.delete`). The fields under a key are still checked, so `.diff.acl.value_chagned` is reported.
+* Anything after `map(...)`, `groupBy(...)`, `concat(...)`, `uniq(...)`, any other function call, arithmetic, or a dynamic index key, because the type is no longer known. Only the list builtins named above keep it.
+
+Hooks are not field-checked.
 
 ### Built-in Detectors and Policy
 
@@ -296,7 +429,7 @@ rules:
   - name: guard-bulk-deletion
     adapter: tf
     when: '(data.digest.stats.delete ?? 0) >= 20'
-    code: TEAM_BULK_DELETE
+    code: TF_TEAM_BULK_DELETE
     severity: HIGH
     summary: "Plan deletes 20 or more resources."
 ```
@@ -319,11 +452,12 @@ From Go, set `cfg.DisableBuiltinDetectors = true` (see the [Go SDK Guide](sdk.md
 How policy applies:
 
 * **`anomalies.disabled` and `anomalies.severity_overrides`** apply to rule codes exactly as they apply to built-in codes.
+* The 11 Terraform built-in codes were renamed with a `TF_` prefix. The old unprefixed codes are still accepted in both lists; see [Renamed Terraform Codes](anomaly-codes.md#5-renamed-terraform-codes).
 * Addresses flagged by rules are protected from collapsing, and rule anomalies honour `--filter`, like built-in anomalies.
 
 ### Rules from Go (SDK)
 
-Rules come in three kinds that share one contract: `type: expr` and `type: exec` (declared under `rules:` in YAML or as `config.RuleConfig` in Go), and Go detectors registered with `anydiff.WithDetector`. All of them run in the `detect` stage, raise findings in your own terms, appear in the glossary as `rule:<name>`, and follow `anomalies.disabled`, `severity_overrides`, collapse protection, and `--filter`. See the [Go SDK Guide](sdk.md#6-rules) for examples and the Go detector contract.
+Rules come in three kinds that share one contract: `type: expr` and `type: exec` (declared under `rules:` in YAML or as `config.RuleConfig` in Go), and Go detectors registered with `anydiff.WithDetector`. All of them run in the `detect` stage, raise findings in your own terms, appear in the glossary as `rule:<name>`, and follow `anomalies.disabled`, `severity_overrides`, collapse protection, and `--filter`. See the [Go SDK Guide](sdk.md#6-rules) for examples and the Go detector contract. Config rules (`expr` and `exec`) follow the warn-or-stop behaviour in [Rule Problems and Fail-Fast](#rule-problems-and-fail-fast) from Go too, through `anydiff.WithFailFast` and `Result.RuleProblems` ([details](sdk.md#63-config-rule-problems)); Go detectors still abort the run on an error.
 
 ### Self-Describing Anomaly Glossary
 
@@ -426,7 +560,7 @@ rules:
   - name: prod-replacement
     adapter: tf
     when: 'meta.prod_touched ?? false'
-    code: TEAM_PROD_REPLACEMENT
+    code: TF_TEAM_PROD_REPLACEMENT
     severity: HIGH
     summary: "This plan replaces resources in the prod module."
     recommendation: "Get sign-off from the prod owners before applying."

@@ -9,13 +9,13 @@
 
 ## Anomalies (1)
 
-- **[CRITICAL] COUNT_INDEX_SHIFT** `module.network.aws_subnet.app` (NETWORK): Inserting count element(s) on module.network.aws_subnet.app caused existing indices to shift by offset 1 (1 tail creation(s)).
+- **[CRITICAL] TF_COUNT_INDEX_SHIFT** `module.network.aws_subnet.app` (NETWORK): Inserting count element(s) on module.network.aws_subnet.app caused existing indices to shift by offset 1 (1 tail creation(s)).
   - Evidence: `offset=1`, `shifted_pairs=[{"changed_key_similarity":1,"from":"index[1].before","matched_identity_fields":["cidr_block=10.2.10.0/24"],"to":"index[2].after"},{"changed_key_similarity":1,"from":"index[2].before","matched_identity_fields":["cidr_block=10.2.20.0/24"],"to":"index[3].after"}]`, `tail_events=["module.network.aws_subnet.app[3] (create)"]`
   - Recommendation: Hold apply. Refactor from count (list) to for_each (map keyed by stable identifier) and add moved blocks.
 
 ### Anomaly Glossary
 
-- **COUNT_INDEX_SHIFT** *(Count Index Shift — `builtin`)*: Removing or inserting an element in a count-indexed resource or module shifted subsequent numeric indices, causing unexpected updates or replacements.
+- **TF_COUNT_INDEX_SHIFT** *(Count Index Shift — `builtin`)*: Removing or inserting an element in a count-indexed resource or module shifted subsequent numeric indices, causing unexpected updates or replacements.
 
 ## Destructions & Replacements
 

@@ -2,6 +2,7 @@ package detector
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/ardikabs/anydiff/pkg/config"
@@ -126,6 +127,12 @@ func (r *Registry) RunAll(ctx *DetectContext) ([]model.Anomaly, error) {
 	for _, d := range r.detectors {
 		found, err := d.Detect(ctx)
 		if err != nil {
+			// A rule-problem error names its rule itself, so the detector prefix
+			// would only repeat it.
+			var rpe *model.RuleProblemError
+			if errors.As(err, &rpe) {
+				return nil, err
+			}
 			return nil, fmt.Errorf("detector %s: %w", d.Name(), err)
 		}
 		all = append(all, found...)

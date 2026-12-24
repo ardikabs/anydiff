@@ -23,17 +23,17 @@ func TestCountShiftRemovalFixture(t *testing.T) {
 			shifts[a.Address] = a
 		}
 		if a.Code == model.AnomalyPossibleMissingMovedBlock {
-			t.Fatalf("did not expect POSSIBLE_MISSING_MOVED_BLOCK, got %+v", a)
+			t.Fatalf("did not expect TF_POSSIBLE_MISSING_MOVED_BLOCK, got %+v", a)
 		}
 	}
 
 	if _, bad := shifts["module.network.aws_subnet.public"]; bad {
-		t.Fatalf("public subnet boilerplate update + tail delete must NOT trigger COUNT_INDEX_SHIFT: %+v", shifts["module.network.aws_subnet.public"])
+		t.Fatalf("public subnet boilerplate update + tail delete must NOT trigger TF_COUNT_INDEX_SHIFT: %+v", shifts["module.network.aws_subnet.public"])
 	}
 
 	priv, ok := shifts["module.network.aws_subnet.private"]
 	if !ok {
-		t.Fatalf("expected COUNT_INDEX_SHIFT on module.network.aws_subnet.private, got %+v", shifts)
+		t.Fatalf("expected TF_COUNT_INDEX_SHIFT on module.network.aws_subnet.private, got %+v", shifts)
 	}
 	if priv.Severity != model.SeverityCritical || priv.RiskTier != model.RiskTierNetwork {
 		t.Fatalf("expected CRITICAL/NETWORK on private subnet shift, got %+v", priv)
@@ -48,7 +48,7 @@ func TestCountShiftRemovalFixture(t *testing.T) {
 
 	worker, ok := shifts["module.compute.aws_instance.worker"]
 	if !ok {
-		t.Fatalf("expected COUNT_INDEX_SHIFT on module.compute.aws_instance.worker, got %+v", shifts)
+		t.Fatalf("expected TF_COUNT_INDEX_SHIFT on module.compute.aws_instance.worker, got %+v", shifts)
 	}
 	if worker.Severity != model.SeverityHigh || worker.RiskTier != model.RiskTierStandard {
 		t.Fatalf("expected HIGH/STANDARD on worker shift, got %+v", worker)
@@ -69,11 +69,11 @@ func TestCountShiftInsertionFixture(t *testing.T) {
 			shift = a
 		}
 		if a.Code == model.AnomalyPossibleMissingMovedBlock {
-			t.Fatalf("explained insertion shift must not emit POSSIBLE_MISSING_MOVED_BLOCK: %+v", a)
+			t.Fatalf("explained insertion shift must not emit TF_POSSIBLE_MISSING_MOVED_BLOCK: %+v", a)
 		}
 	}
 	if shift == nil {
-		t.Fatalf("expected COUNT_INDEX_SHIFT for insertion fixture, got %+v", digest.Anomalies)
+		t.Fatalf("expected TF_COUNT_INDEX_SHIFT for insertion fixture, got %+v", digest.Anomalies)
 	}
 	if shift.Severity != model.SeverityCritical || shift.Evidence["offset"] != 1 {
 		t.Fatalf("unexpected insertion shift anomaly: %+v", shift)
@@ -93,7 +93,7 @@ func TestCountShiftModuleFixture(t *testing.T) {
 			modShifts = append(modShifts, a)
 		}
 		if a.Code == model.AnomalyPossibleMissingMovedBlock {
-			t.Fatalf("explained module shift must not emit POSSIBLE_MISSING_MOVED_BLOCK: %+v", a)
+			t.Fatalf("explained module shift must not emit TF_POSSIBLE_MISSING_MOVED_BLOCK: %+v", a)
 		}
 	}
 	if len(modShifts) != 1 {
@@ -126,7 +126,7 @@ func TestRepetitionMigrationFixture(t *testing.T) {
 		}
 	}
 	if len(repAnoms) != 1 {
-		t.Fatalf("expected 1 INCOMPLETE_REPETITION_MIGRATION, got %+v", repAnoms)
+		t.Fatalf("expected 1 TF_INCOMPLETE_REPETITION_MIGRATION, got %+v", repAnoms)
 	}
 	if repAnoms[0].Address != "module.network.aws_subnet.isolated" || repAnoms[0].Severity != model.SeverityHigh {
 		t.Fatalf("unexpected repetition migration anomaly: %+v", repAnoms[0])
@@ -179,7 +179,7 @@ func TestFormat10EmptyActionReasonShiftFallback(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatalf("expected format 1.0 fallback COUNT_INDEX_SHIFT, got %+v", digest.Anomalies)
+		t.Fatalf("expected format 1.0 fallback TF_COUNT_INDEX_SHIFT, got %+v", digest.Anomalies)
 	}
 }
 
@@ -265,7 +265,7 @@ func TestUnmappedRenameDetectionConflictAndBucketingGuard(t *testing.T) {
 		}
 	}
 	if len(renames) != 1 || renames[0].Address != "module.app.aws_iam_role.jobs_worker" {
-		t.Fatalf("expected 1 POSSIBLE_MISSING_MOVED_BLOCK on iam role only, got %+v", renames)
+		t.Fatalf("expected 1 TF_POSSIBLE_MISSING_MOVED_BLOCK on iam role only, got %+v", renames)
 	}
 
 	// Verify > 2500 O(C*D) bucketing guard matches shared identity token cleanly without quadratic blowup.

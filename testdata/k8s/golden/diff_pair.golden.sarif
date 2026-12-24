@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "anydiff",
+          "version": "0.1.0",
+          "informationUri": "https://github.com/ardikabs/anydiff",
+          "rules": [
+            {
+              "id": "K8S_IMMUTABLE_FIELD_CHANGE",
+              "name": "K8sImmutableFieldChange",
+              "shortDescription": {
+                "text": "Immutable Field Change"
+              },
+              "fullDescription": {
+                "text": "An updated Kubernetes manifest modifies an immutable field (such as spec.selector, StatefulSet volumeClaimTemplates, Service clusterIP, PVC storageClassName/accessModes, or Job template), which Kubernetes API server admission will reject unless the resource is recreated."
+              },
+              "help": {
+                "text": "Revert immutable field edits or plan a controlled replacement/migration (for example, blue-green deployment or orphan+recreate)."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "anydiff",
+                  "kubernetes"
+                ],
+                "source": "builtin",
+                "security-severity": "9.5"
+              }
+            },
+            {
+              "id": "K8S_STATEFUL_WORKLOAD_REMOVAL",
+              "name": "K8sStatefulWorkloadRemoval",
+              "shortDescription": {
+                "text": "Stateful Workload or Namespace Removal"
+              },
+              "fullDescription": {
+                "text": "A StatefulSet, PersistentVolumeClaim, PersistentVolume, Namespace, or CustomResourceDefinition is absent from the target manifests and scheduled for deletion, risking data loss or cascading teardown."
+              },
+              "help": {
+                "text": "Verify persistent backups, reclaim policies, and downstream dependents before deleting stateful Kubernetes resources."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "anydiff",
+                  "kubernetes"
+                ],
+                "source": "builtin",
+                "security-severity": "9.5"
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "K8S_IMMUTABLE_FIELD_CHANGE",
+          "ruleIndex": 0,
+          "level": "error",
+          "message": {
+            "text": "Deployment apps/v1/Deployment/prod/api modifies immutable field(s): spec.selector."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "apps/v1/Deployment/prod/api",
+                  "kind": "resource"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "severity": "CRITICAL",
+            "risk_tier": "STANDARD",
+            "module_managed": false,
+            "recommendation": "Revert immutable field edits or plan a controlled replacement/migration (for example, blue-green deployment or orphan+recreate).",
+            "evidence": {
+              "immutable_fields": [
+                "spec.selector"
+              ]
+            }
+          }
+        },
+        {
+          "ruleId": "K8S_STATEFUL_WORKLOAD_REMOVAL",
+          "ruleIndex": 1,
+          "level": "error",
+          "message": {
+            "text": "Stateful resource apps/v1/StatefulSet/prod/postgres (StatefulSet) is removed in target manifests."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "apps/v1/StatefulSet/prod/postgres",
+                  "kind": "resource"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "severity": "CRITICAL",
+            "risk_tier": "STATEFUL",
+            "module_managed": false,
+            "recommendation": "Verify persistent backups, reclaim policies, and downstream dependents before deleting stateful Kubernetes resources.",
+            "evidence": {
+              "kind": "StatefulSet"
+            }
+          }
+        },
+        {
+          "ruleId": "K8S_STATEFUL_WORKLOAD_REMOVAL",
+          "ruleIndex": 1,
+          "level": "error",
+          "message": {
+            "text": "Stateful resource v1/PersistentVolumeClaim/prod/postgres-data (PersistentVolumeClaim) is removed in target manifests."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "v1/PersistentVolumeClaim/prod/postgres-data",
+                  "kind": "resource"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "severity": "CRITICAL",
+            "risk_tier": "STATEFUL",
+            "module_managed": false,
+            "recommendation": "Verify persistent backups, reclaim policies, and downstream dependents before deleting stateful Kubernetes resources.",
+            "evidence": {
+              "kind": "PersistentVolumeClaim"
+            }
+          }
+        }
+      ],
+      "properties": {
+        "adapter": "kubernetes",
+        "tool": "kubernetes",
+        "format_version": "yaml/v1",
+        "has_changes": true,
+        "redacted_fields_count": 3,
+        "stats": {
+          "create": 6,
+          "delete": 2,
+          "inspected": 0,
+          "no_op_skipped": 1,
+          "total_evaluated": 12,
+          "update": 3
+        }
+      }
+    }
+  ]
+}

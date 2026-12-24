@@ -31,6 +31,8 @@ const (
 	FormatMarkdown Format = "markdown"
 	// FormatTable renders a terminal summary dashboard (header, stats, anomalies, glossary).
 	FormatTable Format = "table"
+	// FormatSARIF renders a SARIF 2.1.0 log (one result per anomaly) for SARIF viewers and aggregators.
+	FormatSARIF Format = "sarif"
 )
 
 // Option configures a Digest execution.
@@ -92,6 +94,7 @@ type options struct {
 	failOn       model.Severity
 
 	detectors []detector.Detector
+	failFast  bool
 
 	hookRunner       *hook.Runner
 	inlineHooks      []inlineHook
@@ -168,6 +171,18 @@ func WithDetector(d detector.Detector) Option {
 	}
 }
 
+// WithFailFast makes any problem with a config rule (`rules:` of type expr or exec)
+// stop the run, whatever the rule's on_error says. Without it a problem is written
+// to the WithHookStderr writer, listed in Result.RuleProblems, and the run goes on;
+// a rule with on_error: fail still stops it. A config with rules_fail_fast: true
+// is fail-fast too, and this option cannot turn that off. Hooks and WithDetector
+// detectors are not affected. See Digest for the error a stopped run returns.
+func WithFailFast(enabled bool) Option {
+	return func(o *options) {
+		o.failFast = enabled
+	}
+}
+
 // WithConfig supplies a preloaded Config. Passing nil falls back to config.Default().
 // The Config is copied and validated with (*config.Config).Validate, so rules and
 // hooks built in Go code are normalized and rejected exactly like .anydiff.yaml.
@@ -194,7 +209,7 @@ func WithConfigBytes(data []byte) Option {
 	}
 }
 
-// WithFormat selects the rendered output format (FormatJSON, FormatMarkdown, or FormatTable).
+// WithFormat selects the rendered output format (FormatJSON, FormatMarkdown, FormatTable, or FormatSARIF).
 // Defaults to FormatJSON when omitted.
 func WithFormat(format Format) Option {
 	return func(o *options) {
@@ -203,7 +218,7 @@ func WithFormat(format Format) Option {
 }
 
 // WithColor enables ANSI colour in rendered output. It only affects FormatTable;
-// JSON and Markdown output never change. Defaults to false.
+// JSON, Markdown, and SARIF output never change. Defaults to false.
 func WithColor(enabled bool) Option {
 	return func(o *options) {
 		o.color = enabled

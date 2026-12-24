@@ -463,3 +463,32 @@ func TestOutputChangeEntryMarshalJSON(t *testing.T) {
 		})
 	}
 }
+
+func TestLegacyCodeFor(t *testing.T) {
+	tests := []struct {
+		name   string
+		code   string
+		want   string
+		wantOK bool
+	}{
+		{name: "new code maps to old", code: "TF_OUT_OF_BAND_DRIFT", want: "OUT_OF_BAND_DRIFT", wantOK: true},
+		{name: "input is trimmed and upper-cased", code: " tf_failed_check ", want: "FAILED_CHECK", wantOK: true},
+		{name: "non-terraform code has no legacy alias", code: "K8S_UNPINNED_IMAGE", want: "", wantOK: false},
+		{name: "old code has no legacy alias", code: "FAILED_CHECK", want: "", wantOK: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := LegacyCodeFor(tt.code)
+			if got != tt.want || ok != tt.wantOK {
+				t.Fatalf("LegacyCodeFor(%q) = (%q, %v), want (%q, %v)", tt.code, got, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+
+	if got := len(LegacyAnomalyCodes); got != 11 {
+		t.Fatalf("len(LegacyAnomalyCodes) = %d, want 11", got)
+	}
+	if AnomalyOutOfBandDrift != "TF_OUT_OF_BAND_DRIFT" {
+		t.Fatalf("AnomalyOutOfBandDrift = %q, want TF_OUT_OF_BAND_DRIFT", AnomalyOutOfBandDrift)
+	}
+}

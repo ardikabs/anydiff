@@ -504,7 +504,7 @@ func anomalyMatchesFilter(a model.Anomaly, prefix string) bool {
 	if MatchesAddressPrefix(a.Address, prefix) {
 		return true
 	}
-	// Base-address structural anomalies (e.g. COUNT_INDEX_SHIFT on module.net.aws_subnet.private)
+	// Base-address structural anomalies (e.g. TF_COUNT_INDEX_SHIFT on module.net.aws_subnet.private)
 	// should remain visible when drilling into a child instance like ...private[1].
 	if (a.Code == model.AnomalyCountIndexShift || a.Code == model.AnomalyIncompleteRepetitionMigration) &&
 		MatchesAddressPrefix(prefix, a.Address) {

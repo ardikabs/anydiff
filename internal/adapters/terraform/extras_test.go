@@ -97,7 +97,7 @@ func TestDriftAndMovesFixture(t *testing.T) {
 		t.Fatalf("expected deterministic first 2 sorted sample_addresses, got %v", collapsed.SampleAddresses)
 	}
 
-	// 1 aws_s3_bucket destroy must remain uncollapsed and emit DESTRUCTIVE_STATEFUL_CHANGE CRITICAL.
+	// 1 aws_s3_bucket destroy must remain uncollapsed and emit TF_DESTRUCTIVE_STATEFUL_CHANGE CRITICAL.
 	if len(tc.Destructions.PureRemovals) != 1 || tc.Destructions.PureRemovals[0].Collapsed {
 		t.Fatalf("expected 1 uncollapsed S3 pure removal, got %+v", tc.Destructions.PureRemovals)
 	}
@@ -183,7 +183,7 @@ func TestCollapsingEligibilityAndAnomalyExclusion(t *testing.T) {
 			},
 		})
 	}
-	// 4 STANDARD updates: 3 normal (collapse into 1 of count 3) + 1 with MOVED_WITH_MUTATION (stays uncollapsed).
+	// 4 STANDARD updates: 3 normal (collapse into 1 of count 3) + 1 with TF_MOVED_WITH_MUTATION (stays uncollapsed).
 	for i := 0; i < 3; i++ {
 		changes = append(changes, &tfjson.ResourceChange{
 			Address:       fmt.Sprintf("module.app.aws_instance.node[%d]", i),
@@ -251,9 +251,9 @@ func TestConfigAnomalyOverridesAndDeterminism(t *testing.T) {
 	yamlCfg := `
 anomalies:
   disabled:
-    - BREAKING_OUTPUT_CHANGE
+    - TF_BREAKING_OUTPUT_CHANGE
   severity_overrides:
-    OUT_OF_BAND_DRIFT: CRITICAL
+    TF_OUT_OF_BAND_DRIFT: CRITICAL
 `
 	cfg, err := config.LoadBytes([]byte(yamlCfg))
 	if err != nil {
@@ -268,10 +268,10 @@ anomalies:
 
 	for _, a := range digest.Anomalies {
 		if a.Code == model.AnomalyBreakingOutputChange {
-			t.Fatal("expected BREAKING_OUTPUT_CHANGE to be disabled")
+			t.Fatal("expected TF_BREAKING_OUTPUT_CHANGE to be disabled")
 		}
 		if a.Code == model.AnomalyOutOfBandDrift && a.Severity != model.SeverityCritical {
-			t.Fatalf("expected OUT_OF_BAND_DRIFT overridden to CRITICAL, got %s", a.Severity)
+			t.Fatalf("expected TF_OUT_OF_BAND_DRIFT overridden to CRITICAL, got %s", a.Severity)
 		}
 	}
 
@@ -303,7 +303,7 @@ func TestFilterBoundaryAndPreservedSignals(t *testing.T) {
 		t.Fatal("MatchesAddressPrefix failed clean boundary check")
 	}
 
-	// Filtering on module.network from count_shift_removal.json must preserve COUNT_INDEX_SHIFT
+	// Filtering on module.network from count_shift_removal.json must preserve TF_COUNT_INDEX_SHIFT
 	// while excluding module.compute.aws_instance.worker.
 	plan, err := ParseFile("../../../testdata/terraform/count_shift_removal.json")
 	if err != nil {
@@ -319,10 +319,10 @@ func TestFilterBoundaryAndPreservedSignals(t *testing.T) {
 		}
 	}
 	if len(digest.Anomalies) != 1 || digest.Anomalies[0].Code != model.AnomalyCountIndexShift {
-		t.Fatalf("expected COUNT_INDEX_SHIFT for module.network preserved, got %+v", digest.Anomalies)
+		t.Fatalf("expected TF_COUNT_INDEX_SHIFT for module.network preserved, got %+v", digest.Anomalies)
 	}
 
-	// Drilling into a single shifted instance [1] still keeps the base COUNT_INDEX_SHIFT anomaly.
+	// Drilling into a single shifted instance [1] still keeps the base TF_COUNT_INDEX_SHIFT anomaly.
 	plan2, _ := ParseFile("../../../testdata/terraform/count_shift_removal.json")
 	instDigest := runDigest(t, plan2, testOpts{Filter: "module.network.aws_subnet.private[1]"})
 	itc := model.TerraformChangesFromDigest(instDigest)
@@ -472,6 +472,6 @@ drift:
 	}
 	if len(digest.Anomalies) != 1 || digest.Anomalies[0].Code != model.AnomalyOutOfBandDrift ||
 		digest.Anomalies[0].Address != "module.db.aws_db_instance.meaningful" {
-		t.Fatalf("expected single OUT_OF_BAND_DRIFT on meaningful db, got %+v", digest.Anomalies)
+		t.Fatalf("expected single TF_OUT_OF_BAND_DRIFT on meaningful db, got %+v", digest.Anomalies)
 	}
 }

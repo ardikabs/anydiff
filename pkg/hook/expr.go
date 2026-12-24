@@ -20,8 +20,20 @@ import (
 // HookRequest envelope (schema_version, stage, context, data, meta). Unknown
 // identifiers and missing map keys evaluate to nil; member access on a nil value
 // still errors unless the expression uses ?. (for example data.x?.y).
-// label names the owner in error messages, for example `hook "x"`.
+// label names the owner in error messages, for example `hook "x"`, and the error
+// quotes the whole expression after it, which suits the short `when` of a hook.
 func CompileWhen(label, when string) (*vm.Program, error) {
+	return compileWhen(label, when, true)
+}
+
+// CompileWhenUnquoted is CompileWhen without the quoted expression in the error.
+// expr's own error already prints the offending line with a caret under the
+// problem, so quoting a long `when` as well only doubles the message.
+func CompileWhenUnquoted(label, when string) (*vm.Program, error) {
+	return compileWhen(label, when, false)
+}
+
+func compileWhen(label, when string, quote bool) (*vm.Program, error) {
 	protoEnv := map[string]any{
 		"schema_version": "",
 		"stage":          "",
@@ -37,7 +49,10 @@ func CompileWhen(label, when string) (*vm.Program, error) {
 		expr.AsBool(),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("compile expr %s (%q): %w", label, when, err)
+		if quote {
+			return nil, fmt.Errorf("compile expr %s (%q): %w", label, when, err)
+		}
+		return nil, fmt.Errorf("compile expr %s: %w", label, err)
 	}
 	return program, nil
 }
@@ -106,7 +121,7 @@ func isDropWhereShape(node ast.Node) bool {
 // built by compileDropWhere. A non-boolean condition is an error; items
 // without a string address are skipped.
 func evalDropWhere(p *vm.Program, req *HookRequest) ([]string, error) {
-	envMap, err := requestToExprEnv(req)
+	envMap, err := ExprEnv(req)
 	if err != nil {
 		return nil, fmt.Errorf("normalize env: %w", err)
 	}
@@ -139,11 +154,18 @@ func evalDropWhere(p *vm.Program, req *HookRequest) ([]string, error) {
 // EvalWhen runs a program compiled by CompileWhen against req, converted to its
 // JSON form so expressions use the same snake_case keys hooks receive on stdin.
 func EvalWhen(p *vm.Program, req *HookRequest) (bool, error) {
-	envMap, err := requestToExprEnv(req)
+	envMap, err := ExprEnv(req)
 	if err != nil {
 		return false, fmt.Errorf("normalize env: %w", err)
 	}
-	out, err := expr.Run(p, envMap)
+	return EvalWhenEnv(p, envMap)
+}
+
+// EvalWhenEnv runs a compiled `when` program against an env already built by
+// ExprEnv. It lets a caller that evaluates many programs over the same request
+// build the env once, or share its large parts.
+func EvalWhenEnv(p *vm.Program, env map[string]any) (bool, error) {
+	out, err := expr.Run(p, env)
 	if err != nil {
 		return false, err
 	}
@@ -208,7 +230,12 @@ func newExprHook(cfg config.HookConfig) (HookFunc, error) {
 	}, nil
 }
 
-func requestToExprEnv(req *HookRequest) (map[string]any, error) {
+// ExprEnv converts req into the variable map expr programs run against: the
+// request round-tripped through JSON, so every value is a generic JSON value
+// (map[string]any, []any, float64, string, bool, nil) and fields are addressed by
+// their JSON names. meta, data and context are never nil. The returned maps are
+// the caller's to modify.
+func ExprEnv(req *HookRequest) (map[string]any, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)

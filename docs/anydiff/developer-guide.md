@@ -21,14 +21,14 @@ anydiff/
 │   ├── redact/                   # Generic recursive two-sided union redaction tree & value comparison
 │   ├── diff/                     # Minimal attr diffs, UTF-8 safe truncation, IAM JSON diff, similarity scoring
 │   ├── rule/                     # Wraps rules: entries (expr + exec) and SDK Go detectors for the detect stage
-│   ├── render/                   # Shared deterministic JSON & Markdown renderers + budget trimming framework
+│   ├── render/                   # Shared deterministic JSON, Markdown, table & SARIF renderers + budget trimming framework
 │   ├── pipeline/                 # Adapter interface, Stage interface, shared State, DefaultPipeline (9 stages) & Execute
 │   └── adapters/
 │       ├── terraform/            # Slim tfjson decoder, redaction, classification, Markdown/budget, 11 detectors
 │       ├── kubernetes/           # Multi-doc YAML/dir parser, Secret/env redaction, snapshot+diff, 8 detectors
 │       └── repo/                 # Pure unified git-diff parser, secret scrubbing, version/lockfile extractor, 7 detectors
 ├── rules/                        # Curated opt-in rules: packs (terraform, kubernetes, repo)
-├── testdata/                     # Synthetic fixtures + golden JSON/Markdown snapshots per adapter
+├── testdata/                     # Synthetic fixtures + golden JSON/Markdown/table/SARIF snapshots per adapter
 └── docs/
     └── anydiff/                  # getting-started.md, user-guide.md, sdk.md, references.md, anomaly-codes.md, hook-data-reference.md, developer-guide.md
 ```
@@ -140,7 +140,7 @@ type Detector interface {
   * `internal/adapters/repo/detectors` (7 detectors)
 * Built-in detectors are optional. Teams carry their own rules on demand (config `rules:` such as `rules/*.yaml`, or Go detectors through the SDK) and can run them alongside the built-ins or on their own. To turn the built-ins off, set `builtin_detectors: false` in `.anydiff.yaml` (or `cfg.DisableBuiltinDetectors = true` from Go); to turn off individual codes, list them under `anomalies.disabled`. See [Built-in Detectors and Policy](user-guide.md#built-in-detectors-and-policy).
 * `pkg/detector` is public: SDK users implement `Detector` and register it with `anydiff.WithDetector`. `rule.External` wraps each one so it sees a copy of the run state (no `AdapterData`), its anomalies are normalized, its descriptors default to `source: "rule:<Name()>"`, and panics become errors. SDK detectors run after the built-ins and config rules.
-* `internal/rule` wraps each `rules:` entry as a `Detector` named `rule:<name>`. `Descriptors()` returns the rule's glossary entry with `source: "rule:<name>"`; exec rules may add more through `DetectContext.Glossary`.
+* `internal/rule` wraps each `rules:` entry as a `Detector` named `rule:<name>`. `Descriptors()` returns the rule's glossary entry with `source: "rule:<name>"`; exec rules may add more through `DetectContext.Glossary`. At load, `schema.go` and `fieldcheck.go` check each `expr` rule's `when` against the JSON shape of the adapter's digest and report unknown fields. A `Reporter` shared by a run's rule detectors writes each problem to stderr once, records it for `Result.RuleProblems`, and returns a `*model.RuleProblemError` when fail-fast or `on_error: fail` makes it fatal, and `expr` rules share one cached normalization of the digest instead of repeating the JSON round trip.
 
 ---
 

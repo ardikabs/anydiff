@@ -1,0 +1,297 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "anydiff",
+          "version": "0.1.0",
+          "informationUri": "https://github.com/ardikabs/anydiff",
+          "rules": [
+            {
+              "id": "TF_BREAKING_OUTPUT_CHANGE",
+              "name": "TfBreakingOutputChange",
+              "shortDescription": {
+                "text": "Breaking Output Change"
+              },
+              "fullDescription": {
+                "text": "A root module output is being deleted, which can break downstream workspaces reading it via terraform_remote_state."
+              },
+              "help": {
+                "text": "Verify no downstream workspaces consume this output via terraform_remote_state."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "deprecatedIds": [
+                "BREAKING_OUTPUT_CHANGE"
+              ],
+              "properties": {
+                "tags": [
+                  "anydiff",
+                  "terraform"
+                ],
+                "source": "builtin",
+                "security-severity": "5.5"
+              }
+            },
+            {
+              "id": "TF_DESTRUCTIVE_STATEFUL_CHANGE",
+              "name": "TfDestructiveStatefulChange",
+              "shortDescription": {
+                "text": "Destructive Stateful Change"
+              },
+              "fullDescription": {
+                "text": "A stateful resource (database, storage bucket, disk, or encryption key) is scheduled for permanent deletion or replacement, risking data loss or service disruption."
+              },
+              "help": {
+                "text": "Verify backups, lifecycle prevent_destroy, or moved blocks before applying."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "deprecatedIds": [
+                "DESTRUCTIVE_STATEFUL_CHANGE"
+              ],
+              "properties": {
+                "tags": [
+                  "anydiff",
+                  "terraform"
+                ],
+                "source": "builtin",
+                "security-severity": "9.5"
+              }
+            },
+            {
+              "id": "TF_FAILED_CHECK",
+              "name": "TfFailedCheck",
+              "shortDescription": {
+                "text": "Failed Condition Check"
+              },
+              "fullDescription": {
+                "text": "A Terraform check block, precondition, or postcondition evaluated to fail or error during planning."
+              },
+              "help": {
+                "text": "Resolve the failing check condition before applying."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "deprecatedIds": [
+                "FAILED_CHECK"
+              ],
+              "properties": {
+                "tags": [
+                  "anydiff",
+                  "terraform"
+                ],
+                "source": "builtin",
+                "security-severity": "8.0"
+              }
+            },
+            {
+              "id": "TF_MOVED_WITH_MUTATION",
+              "name": "TfMovedWithMutation",
+              "shortDescription": {
+                "text": "Moved Resource With Mutation"
+              },
+              "fullDescription": {
+                "text": "A resource addressed via a moved block also undergoes an update, replacement, or deletion in the same plan rather than a pure state-only rename."
+              },
+              "help": {
+                "text": "Verify that attribute mutations or replacements accompanying this moved block are intentional."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "deprecatedIds": [
+                "MOVED_WITH_MUTATION"
+              ],
+              "properties": {
+                "tags": [
+                  "anydiff",
+                  "terraform"
+                ],
+                "source": "builtin",
+                "security-severity": "5.5"
+              }
+            },
+            {
+              "id": "TF_OUT_OF_BAND_DRIFT",
+              "name": "TfOutOfBandDrift",
+              "shortDescription": {
+                "text": "Out-of-Band Drift"
+              },
+              "fullDescription": {
+                "text": "Live cloud infrastructure differs from the prior Terraform state due to changes made outside Terraform."
+              },
+              "help": {
+                "text": "Review external console/API changes before reconciling state."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "deprecatedIds": [
+                "OUT_OF_BAND_DRIFT"
+              ],
+              "properties": {
+                "tags": [
+                  "anydiff",
+                  "terraform"
+                ],
+                "source": "builtin",
+                "security-severity": "5.5"
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "TF_DESTRUCTIVE_STATEFUL_CHANGE",
+          "ruleIndex": 1,
+          "level": "error",
+          "message": {
+            "text": "Stateful resource module.legacy.aws_s3_bucket.retired is scheduled for permanent destruction."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "module.legacy.aws_s3_bucket.retired",
+                  "kind": "resource"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "severity": "CRITICAL",
+            "risk_tier": "STATEFUL",
+            "module_managed": true,
+            "recommendation": "Verify backups or use a removed block if the resource should only leave Terraform state."
+          }
+        },
+        {
+          "ruleId": "TF_FAILED_CHECK",
+          "ruleIndex": 2,
+          "level": "error",
+          "message": {
+            "text": "Terraform check check.tls_cert_expiry reported status \"fail\"."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "check.tls_cert_expiry",
+                  "kind": "object"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "severity": "HIGH",
+            "module_managed": false,
+            "recommendation": "Resolve the failing check condition before applying.",
+            "evidence": {
+              "messages": [
+                "Certificate expires in less than 14 days."
+              ]
+            }
+          }
+        },
+        {
+          "ruleId": "TF_OUT_OF_BAND_DRIFT",
+          "ruleIndex": 4,
+          "level": "error",
+          "message": {
+            "text": "Out-of-band drift detected on module.app.aws_security_group.web."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "module.app.aws_security_group.web",
+                  "kind": "resource"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "severity": "HIGH",
+            "risk_tier": "SECURITY",
+            "module_managed": true,
+            "recommendation": "Review external console/API changes before reconciling state."
+          }
+        },
+        {
+          "ruleId": "TF_MOVED_WITH_MUTATION",
+          "ruleIndex": 3,
+          "level": "warning",
+          "message": {
+            "text": "Resource moved from module.app.aws_instance.web to module.app.aws_instance.api with accompanying state/attribute changes."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "module.app.aws_instance.api",
+                  "kind": "resource"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "severity": "MEDIUM",
+            "risk_tier": "STANDARD",
+            "module_managed": true,
+            "recommendation": "Verify that attribute mutations or replacements accompanying this moved block are intentional."
+          }
+        },
+        {
+          "ruleId": "TF_BREAKING_OUTPUT_CHANGE",
+          "ruleIndex": 0,
+          "level": "warning",
+          "message": {
+            "text": "Root output \"legacy_endpoint\" is being deleted."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "output.legacy_endpoint",
+                  "kind": "object"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "severity": "MEDIUM",
+            "module_managed": false,
+            "recommendation": "Verify no downstream workspaces consume this output via terraform_remote_state."
+          }
+        }
+      ],
+      "properties": {
+        "adapter": "terraform",
+        "tool": "terraform",
+        "tool_version": "1.9.8",
+        "format_version": "1.2",
+        "has_changes": true,
+        "stats": {
+          "create": 20,
+          "delete": 1,
+          "drift": 1,
+          "forget": 0,
+          "formatting_only_skipped": 0,
+          "import": 0,
+          "moved": 1,
+          "no_op_skipped": 0,
+          "replace": 0,
+          "total_evaluated": 23,
+          "update": 1
+        }
+      }
+    }
+  ]
+}

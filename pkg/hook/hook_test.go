@@ -146,10 +146,20 @@ func TestExecHookEnableGateEmptyStdoutTimeoutAndOnError(t *testing.T) {
 	// Env, stderr forwarding, timeout, and on_error policies (fail, warn, ignore).
 	timeoutHooks := map[string][]config.HookConfig{
 		string(StagePreRender): {
+			// Stderr forwarding and the timeout are checked by separate hooks:
+			// a hook that logs and then times out only logs if its shell starts
+			// within the timeout, which does not hold under load.
+			{
+				Name:    "stderr-log",
+				Type:    "exec",
+				Command: []string{"sh", "-c", `cat >/dev/null; echo "hook stderr log" >&2`},
+				Timeout: 2 * time.Second,
+				OnError: "warn",
+			},
 			{
 				Name:    "slow-warn",
 				Type:    "exec",
-				Command: []string{"sh", "-c", `echo "hook stderr log" >&2; sleep 1`},
+				Command: []string{"sh", "-c", `exec sleep 1`},
 				Timeout: 60 * time.Millisecond,
 				OnError: "warn",
 			},

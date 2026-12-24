@@ -8,6 +8,7 @@ require (
 	github.com/mattn/go-runewidth v0.0.24
 	github.com/pterm/pterm v0.12.84
 	github.com/samber/lo v1.53.0
+	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/urfave/cli/v3 v3.14.0
 	golang.org/x/term v0.43.0
 	gopkg.in/yaml.v3 v3.0.1

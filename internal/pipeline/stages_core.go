@@ -134,7 +134,7 @@ type RenderStage struct{}
 // Name returns the stage identifier.
 func (RenderStage) Name() string { return "render" }
 
-// Run renders JSON, Markdown, or table output and assigns s.ExitCode when fail-on thresholds breach.
+// Run renders JSON, Markdown, table, or SARIF output and assigns s.ExitCode when fail-on thresholds breach.
 func (RenderStage) Run(_ context.Context, s *State) error {
 	format := normalizeFormat(s.Format)
 	var renderAdapter render.Adapter

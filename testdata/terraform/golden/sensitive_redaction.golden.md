@@ -10,12 +10,12 @@
 
 ## Anomalies (1)
 
-- **[MEDIUM] OUT_OF_BAND_DRIFT** `module.app.aws_secretsmanager_secret_version.api` (STANDARD): Out-of-band drift detected on module.app.aws_secretsmanager_secret_version.api.
+- **[MEDIUM] TF_OUT_OF_BAND_DRIFT** `module.app.aws_secretsmanager_secret_version.api` (STANDARD): Out-of-band drift detected on module.app.aws_secretsmanager_secret_version.api.
   - Recommendation: Review external console/API changes before reconciling state.
 
 ### Anomaly Glossary
 
-- **OUT_OF_BAND_DRIFT** *(Out-of-Band Drift — `builtin`)*: Live cloud infrastructure differs from the prior Terraform state due to changes made outside Terraform.
+- **TF_OUT_OF_BAND_DRIFT** *(Out-of-Band Drift — `builtin`)*: Live cloud infrastructure differs from the prior Terraform state due to changes made outside Terraform.
 
 ## Updates (2)
 

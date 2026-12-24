@@ -31,7 +31,7 @@ thresholds:
 
 anomalies:
   disabled:
-    - STANDALONE_RESOURCE_CHANGE
+    - TF_STANDALONE_RESOURCE_CHANGE
   severity_overrides:
     K8S_UNPINNED_IMAGE: HIGH
 
@@ -64,6 +64,8 @@ risk_tiers:
 
 builtin_detectors: true
 
+rules_fail_fast: false
+
 rules: []
 
 hooks:
@@ -87,8 +89,8 @@ hooks:
 
 | Field | Type | Default | Constraint | CLI Override | Used By |
 | :--- | :--- | :---: | :--- | :--- | :--- |
-| `count_shift_similarity` | `float` | `0.70` | `(0, 1]` | — | `tf` (`COUNT_INDEX_SHIFT` detector) |
-| `unmapped_rename_similarity` | `float` | `0.75` | `(0, 1]` | — | `tf` (`POSSIBLE_MISSING_MOVED_BLOCK` detector) |
+| `count_shift_similarity` | `float` | `0.70` | `(0, 1]` | — | `tf` (`TF_COUNT_INDEX_SHIFT` detector) |
+| `unmapped_rename_similarity` | `float` | `0.75` | `(0, 1]` | — | `tf` (`TF_POSSIBLE_MISSING_MOVED_BLOCK` detector) |
 | `collapse_count` | `int` | `5` | `>= 0` (`0` disables) | `--collapse-threshold` | `tf`, `k8s`, `repo` |
 | `max_diff_bytes` | `int` | `4096` | `>= 0` (`0` = unlimited) | `--max-diff-bytes` | `tf`, `k8s` |
 | `max_output_bytes` | `int` | `0` | `>= 0` (`0` = unlimited) | `--max-output-bytes` | `tf`, `k8s`, `repo` |
@@ -100,6 +102,8 @@ hooks:
 | `anomalies.disabled` | `string[]` | `[]` | Anomaly codes to suppress (case-insensitive, normalized to uppercase). Applies to both built-in detectors and `rules:`. |
 | `anomalies.severity_overrides` | `map[string]Severity` | `{}` | Map of anomaly code to `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`. |
 
+The 11 Terraform built-in codes carry a `TF_` prefix (for example `TF_OUT_OF_BAND_DRIFT`). The legacy unprefixed codes (`OUT_OF_BAND_DRIFT`) are still accepted in both `anomalies.disabled` and `anomalies.severity_overrides`. If a code is set in `severity_overrides` under both its new and legacy names, the new code wins. See [Renamed Terraform Codes](anomaly-codes.md#5-renamed-terraform-codes).
+
 ### 2.4 `identity_fields`
 
 List of attribute names extracted into `key_attributes` (for `tf` and `k8s`) and used for identity-conflict checks in `tf` rename/shift heuristics.
@@ -108,7 +112,7 @@ List of attribute names extracted into `key_attributes` (for `tf` and `k8s`) and
 
 ### 2.5 `standalone_allowlist` (`anydiff tf`)
 
-Exempts root-module resources (`module_address == ""`) from `STANDALONE_NEW_RESOURCE` and `STANDALONE_RESOURCE_CHANGE`.
+Exempts root-module resources (`module_address == ""`) from `TF_STANDALONE_NEW_RESOURCE` and `TF_STANDALONE_RESOURCE_CHANGE`.
 
 | Field | Type | Built-in Defaults | Matching Rule |
 | :--- | :--- | :--- | :--- |
@@ -117,7 +121,7 @@ Exempts root-module resources (`module_address == ""`) from `STANDALONE_NEW_RESO
 
 ### 2.6 `drift` (`anydiff tf`)
 
-Controls out-of-band drift noise filtering for `changes.drift` and `OUT_OF_BAND_DRIFT` so provider-managed attributes and unset-to-zero normalizations do not trigger false-positive drift anomalies.
+Controls out-of-band drift noise filtering for `changes.drift` and `TF_OUT_OF_BAND_DRIFT` so provider-managed attributes and unset-to-zero normalizations do not trigger false-positive drift anomalies.
 
 | Field | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
@@ -150,16 +154,24 @@ Glob patterns (`*` wildcard) classifying resource types/kinds into risk tiers. E
 
 Rules raise anomalies in the `detect` stage. They run after the built-in detectors, in declaration order, and only for the matching adapter. See [Writing Rules](user-guide.md#5-writing-rules-rules) for a walkthrough.
 
+A problem with a rule is printed on `stderr` and, by default, the run continues. The top-level `rules_fail_fast` key (or `--fail-fast`) stops the run instead; see [Rule Problems and Fail-Fast](user-guide.md#rule-problems-and-fail-fast).
+
+| Field | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `rules_fail_fast` | `bool` | `false` | Top-level key. Stop the run (exit `1`) on any problem with a `rules:` entry instead of warning on `stderr`. Overrides every rule's `on_error`, including `ignore`. It is ORed with `--fail-fast` and `anydiff.WithFailFast`, so `true` here cannot be turned off from the CLI or SDK. Does not apply to hooks. |
+
+Each entry under `rules:` has these fields:
+
 | Field | Type | Required | Default | Description |
 | :--- | :--- | :---: | :--- | :--- |
 | `name` | `string` | **Yes** | — | Unique rule name. Used in diagnostics and as glossary `source: "rule:<name>"`. |
 | `adapter` | `string` | No | `""` (all adapters) | `tf` / `terraform`, `k8s` / `kubernetes`, or `repo`. |
 | `type` | `string` | No | `"expr"` | `"expr"` (sandboxed, always runs) or `"exec"` (subprocess, needs `--enable-hooks`). |
-| `when` | `string` | `expr` only | — | Boolean [`expr-lang/expr`](https://expr-lang.org) expression over `{schema_version, stage, context, data, meta}`. Rejected on `exec` rules. |
+| `when` | `string` | `expr` only | — | Boolean [`expr-lang/expr`](https://expr-lang.org) expression over `{schema_version, stage, context, data, meta}`. Rejected on `exec` rules. Field names are checked against the adapter's data shape when the config loads (see [The Field Check](user-guide.md#the-field-check)). |
 | `command` | `string[]` | `exec` only | — | Executable and arguments (no shell). Rejected on `expr` rules. |
 | `timeout` | `duration` | No | `"5s"` | `exec` only. Go duration string, `> 0`. |
 | `env` | `map[string]string` | No | `{}` | `exec` only. Extra environment variables. |
-| `on_error` | `string` | No | `"fail"` | `"fail"` (exit `1`), `"warn"` (log to `stderr`, raise nothing), or `"ignore"`. |
+| `on_error` | `string` | No | `"warn"` | `"warn"` (print the problem on `stderr` and continue), `"ignore"` (stay silent about errors raised while the rule runs; load-time problems such as an unknown field are still printed), or `"fail"` (any problem with this rule stops the run, exit `1`). `--fail-fast` and `rules_fail_fast` override it, including `"ignore"`. Unlike hooks (default `"fail"`), rules default to `"warn"`. |
 | `code` | `string` | `expr` only | — | Anomaly code (normalized to uppercase). For `exec`, the default for anomalies without a code. |
 | `severity` | `string` | `expr` only | — | `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`. For `exec`, the default severity. |
 | `summary` | `string` | `expr` only | — | One-line finding summary. For `exec`, the default summary. |
@@ -188,7 +200,7 @@ rules:
   - name: escalate-privileged-in-prod
     adapter: k8s
     when: 'any(data.anomalies, {.code == "K8S_PRIVILEGED_CONTAINER"}) && any(data.digest.changes?.updated ?? [], {(.namespace ?? "") == "prod"})'
-    code: PROD_PRIVILEGED_CHANGE
+    code: K8S_PROD_PRIVILEGED_CHANGE
     severity: CRITICAL
     summary: "A privileged container change touches the prod namespace."
 ```
@@ -215,7 +227,7 @@ Within each stage, `.anydiff.yaml` hooks matching the active adapter execute fir
 | `name` | `string` | No | `<stage>[<index>]` | Identifier used in diagnostics and error messages. |
 | `adapter` | `string` | No | `""` (all adapters) | Restricts the hook to one adapter: `tf` / `terraform`, `k8s` / `kubernetes`, or `repo`. |
 | `type` | `string` | **Yes** | — | `"expr"` (sandboxed in-process expression) or `"exec"` (external subprocess). |
-| `on_error` | `string` | No | `"fail"` | Error policy on runtime, timeout, or response-decode errors: `"fail"` (abort pipeline, exit `1`), `"warn"` (log to `stderr` and continue), or `"ignore"` (silently continue). Does **not** suppress an explicit `action: "abort"`. |
+| `on_error` | `string` | No | `"fail"` | Error policy on runtime, timeout, or response-decode errors: `"fail"` (abort pipeline, exit `1`), `"warn"` (log to `stderr` and continue), or `"ignore"` (silently continue). Does **not** suppress an explicit `action: "abort"`. Rules default to `"warn"` instead, and `--fail-fast` does not apply to hooks. |
 
 ---
 
@@ -326,7 +338,7 @@ hooks:
    - `type: exec`: return `"meta": { ... }` in `HookResponse` JSON on `stdout`.
 3. **Merging:** Shallow top-level key merge (`meta[k] = v`). Earlier keys persist across all subsequent hooks and stages; later hooks overwrite matching keys. If a hook returns `action: "abort"`, its `meta` is not merged.
 4. **Reading:** Every hook receives a shallow clone in `req.meta` (`meta.<key>` in `type: expr`; `req["meta"]` in `type: exec`).
-5. **Scope (important):** `meta` is **internal to hook coordination** (and returned to Go callers in `pipeline.Result.Meta`). It is **not** automatically printed in CLI JSON, Markdown, or table output. To attach custom metadata to the rendered digest itself, set `data.digest.metadata.extra` from a `type: exec` hook (rendered as `- **Context:** ...` in Markdown).
+5. **Scope (important):** `meta` is **internal to hook coordination** (and returned to Go callers in `pipeline.Result.Meta`). It is **not** automatically printed in CLI JSON, Markdown, table, or SARIF output. To attach custom metadata to the rendered digest itself, set `data.digest.metadata.extra` from a `type: exec` hook (rendered as `- **Context:** ...` in Markdown; SARIF does not emit it).
 
 ---
 
@@ -346,16 +358,17 @@ hooks:
 | :--- | :---: | :--- | :--- |
 | `--input` | `-i` | `"-"` | Input file path (or directory for `k8s`); `"-"` reads `stdin`. |
 | `--base` | `-b` | `""` | *(`k8s` only)* Base manifest file or directory to diff against `--input`. |
-| `--format` | `-f` | `"json"` | Output format: `"json"`, `"markdown"`, or `"table"`. `table` is a terminal summary dashboard (header, status, stats, anomalies, glossary); use `markdown` or `json` for per-change details. |
-| `--no-color` | — | `false` | Disable colour in `table` output. Colour is on only for `-f table` when `stdout` is a terminal (TTY), `NO_COLOR` is unset or empty, and `--no-color` is not passed. JSON and Markdown never contain colour. |
+| `--format` | `-f` | `"json"` | Output format: `"json"`, `"markdown"`, `"table"`, or `"sarif"`. `table` is a terminal summary dashboard (header, status, stats, anomalies, glossary); use `markdown` or `json` for per-change details. `sarif` is a SARIF 2.1.0 log with one result per anomaly (see [SARIF Output](anomaly-codes.md#6-sarif-output)). |
+| `--no-color` | — | `false` | Disable colour in `table` output. Colour is on only for `-f table` when `stdout` is a terminal (TTY), `NO_COLOR` is unset or empty, and `--no-color` is not passed. JSON, Markdown, and SARIF never contain colour. |
 | `--config` | `-c` | `""` | Path to `.anydiff.yaml` (or a rule pack in `rules/`). |
 | `--filter` | — | `""` | Boundary-aware prefix filter (resource address, namespace/kind, or file path). |
 | `--collapse-threshold` | — | `5` | Collapse repetitive identical changes at or above N (`0` disables). Overrides `thresholds.collapse_count`. |
 | `--max-diff-bytes` | — | `4096` | Max serialized bytes per resource diff (`0` = unlimited). Overrides `thresholds.max_diff_bytes`. |
-| `--max-output-bytes` | — | `0` | Global output byte cap (`0` = unlimited). Overrides `thresholds.max_output_bytes`. Does not apply to `-f table`, which is already a short summary. |
+| `--max-output-bytes` | — | `0` | Global output byte cap (`0` = unlimited). Overrides `thresholds.max_output_bytes`. Does not apply to `-f table`, which is already a short summary, or to `-f sarif`, which never drops findings. |
 | `--verbose-diffs` | — | `false` | Include full before/after values for `STANDARD` updates and formatting-only diffs. |
 | `--fail-on` | — | `""` | Exit with code `2` if any anomaly meets or exceeds `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`. |
 | `--enable-hooks` | — | `false` | Required opt-in flag to execute `type: exec` hooks and rules declared in `.anydiff.yaml`. |
+| `--fail-fast` | — | `false` | Stop the run on any custom rule problem instead of warning on `stderr`. Same as `rules_fail_fast: true`; the flag cannot turn off a `true` in the config. Fail-fast overrides a rule's `on_error`, including `ignore`. Does not apply to hooks. |
 | `--hook` | — | `[]` | Repeatable ad-hoc trusted `exec` hook in `<stage>=<command>` form. |
 
 ### CLI Usage Notes
@@ -368,7 +381,7 @@ hooks:
 | Code | Meaning |
 | :---: | :--- |
 | `0` | Success (including valid input with anomalies when `--fail-on` is unset or not breached). |
-| `1` | CLI flag, config, parse, runtime, hook, or rule error / `action: "abort"`. |
+| `1` | CLI flag, config, parse, runtime, or hook error / `action: "abort"`. Also a rule problem under `--fail-fast`, `rules_fail_fast`, or `on_error: fail`. |
 | `2` | Analysis succeeded (`stdout` populated) and at least one anomaly met or exceeded `--fail-on`. |
 
 ---

@@ -21,13 +21,22 @@ import (
 )
 
 // Result contains the structured semantic digest, rendered output, truncation status,
-// fail-on exit code, and final hook metadata returned by Digest.
+// fail-on exit code, final hook metadata, and the problems found with config rules,
+// returned by Digest.
 type Result struct {
 	Digest    *model.Digest
 	Output    []byte
 	Truncated bool
 	ExitCode  int
 	Meta      map[string]any
+	// RuleProblems lists, in report order, every problem found with a config rule
+	// (`rules:` of type expr or exec) in a run that went on regardless: a `when`
+	// that does not compile or names an unknown field, an evaluation error, a
+	// failing exec command, or a panic. The same problems are written to the
+	// WithHookStderr writer when one is set. Problems of a rule with
+	// on_error: ignore found while the rule runs are left out. Empty when every
+	// rule is sound.
+	RuleProblems []model.RuleProblem
 }
 
 // Digest parses the configured input for mode (ModeTerraform, ModeKubernetes, or ModeRepo),
@@ -37,6 +46,18 @@ type Result struct {
 // Callers must supply a primary input using WithInputBytes, WithInputReader, or WithInputPath.
 // For Kubernetes diff mode, also supply a base manifest set using WithBaseBytes, WithBaseReader,
 // or WithBasePath.
+//
+// A problem with a config rule does not fail the run by default: it is written to the
+// WithHookStderr writer and listed in Result.RuleProblems. It does fail the run with
+// WithFailFast or rules_fail_fast: true in the config, and when the rule has
+// on_error: fail. Digest then returns an error and no Result. Each problem was already
+// written once to the stderr writer, if any, so the error does not repeat the text;
+// reach the problems with errors.As:
+//
+//	var rp *model.RuleProblemError
+//	if errors.As(err, &rp) {
+//		for _, p := range rp.Problems { /* p.Rule, p.Phase, p.Message */ }
+//	}
 func Digest(ctx context.Context, mode Mode, opts ...Option) (*Result, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -82,7 +103,11 @@ func Digest(ctx context.Context, mode Mode, opts ...Option) (*Result, error) {
 		return nil, err
 	}
 
-	rules, err := rule.Build(adapterName, cfg.Rules, o.enableConfigExec, o.hookStderr)
+	reporter := rule.NewReporter(o.hookStderr, o.failFast || cfg.RulesFailFast)
+	rules, err := rule.Build(adapterName, cfg.Rules, rule.BuildOptions{
+		EnableExec: o.enableConfigExec,
+		Reporter:   reporter,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -115,15 +140,16 @@ func Digest(ctx context.Context, mode Mode, opts ...Option) (*Result, error) {
 	}
 
 	return &Result{
-		Digest:    res.Digest,
-		Output:    res.Output,
-		Truncated: res.Truncated,
-		ExitCode:  res.ExitCode,
-		Meta:      res.Meta,
+		Digest:       res.Digest,
+		Output:       res.Output,
+		Truncated:    res.Truncated,
+		ExitCode:     res.ExitCode,
+		Meta:         res.Meta,
+		RuleProblems: reporter.Problems(),
 	}, nil
 }
 
-// Render encodes an existing Digest into deterministic JSON, Markdown, or table output
+// Render encodes an existing Digest into deterministic JSON, Markdown, table, or SARIF output
 // (always without colour), applying optional progressive byte-budget trimming when
 // maxOutputBytes > 0.
 func Render(d *model.Digest, format Format, maxOutputBytes int) ([]byte, bool, error) {

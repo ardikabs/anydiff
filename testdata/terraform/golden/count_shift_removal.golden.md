@@ -9,16 +9,16 @@
 
 ## Anomalies (2)
 
-- **[CRITICAL] COUNT_INDEX_SHIFT** `module.network.aws_subnet.private` (NETWORK): Removing 2 tail count element(s) on module.network.aws_subnet.private caused lower indices to shift by offset 2.
+- **[CRITICAL] TF_COUNT_INDEX_SHIFT** `module.network.aws_subnet.private` (NETWORK): Removing 2 tail count element(s) on module.network.aws_subnet.private caused lower indices to shift by offset 2.
   - Evidence: `offset=2`, `shifted_pairs=[{"changed_key_similarity":1,"from":"index[3].before","matched_identity_fields":["cidr_block=10.0.3.0/24"],"to":"index[1].after"},{"changed_key_similarity":1,"from":"index[4].before","matched_identity_fields":["cidr_block=10.0.4.0/24"],"to":"index[2].after"}]`, `tail_events=["module.network.aws_subnet.private[3] (delete_because_count_index)","module.network.aws_subnet.private[4] (delete_because_count_index)"]`
   - Recommendation: Hold apply. Refactor from count (list) to for_each (map keyed by stable identifier) and add moved blocks.
-- **[HIGH] COUNT_INDEX_SHIFT** `module.compute.aws_instance.worker` (STANDARD): Removing 1 tail count element(s) on module.compute.aws_instance.worker caused lower indices to shift by offset 1.
+- **[HIGH] TF_COUNT_INDEX_SHIFT** `module.compute.aws_instance.worker` (STANDARD): Removing 1 tail count element(s) on module.compute.aws_instance.worker caused lower indices to shift by offset 1.
   - Evidence: `offset=1`, `shifted_pairs=[{"changed_key_similarity":1,"from":"index[2].before","matched_identity_fields":["name=worker-2"],"to":"index[1].after"}]`, `tail_events=["module.compute.aws_instance.worker[2] (delete_because_count_index)"]`
   - Recommendation: Hold apply. Refactor from count (list) to for_each (map keyed by stable identifier) and add moved blocks.
 
 ### Anomaly Glossary
 
-- **COUNT_INDEX_SHIFT** *(Count Index Shift — `builtin`)*: Removing or inserting an element in a count-indexed resource or module shifted subsequent numeric indices, causing unexpected updates or replacements.
+- **TF_COUNT_INDEX_SHIFT** *(Count Index Shift — `builtin`)*: Removing or inserting an element in a count-indexed resource or module shifted subsequent numeric indices, causing unexpected updates or replacements.
 
 ## Destructions & Replacements
 

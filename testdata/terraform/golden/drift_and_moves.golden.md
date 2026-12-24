@@ -9,25 +9,25 @@
 
 ## Anomalies (5)
 
-- **[CRITICAL] DESTRUCTIVE_STATEFUL_CHANGE** `module.legacy.aws_s3_bucket.retired` (STATEFUL): Stateful resource module.legacy.aws_s3_bucket.retired is scheduled for permanent destruction.
+- **[CRITICAL] TF_DESTRUCTIVE_STATEFUL_CHANGE** `module.legacy.aws_s3_bucket.retired` (STATEFUL): Stateful resource module.legacy.aws_s3_bucket.retired is scheduled for permanent destruction.
   - Recommendation: Verify backups or use a removed block if the resource should only leave Terraform state.
-- **[HIGH] FAILED_CHECK** `check.tls_cert_expiry`: Terraform check check.tls_cert_expiry reported status "fail".
+- **[HIGH] TF_FAILED_CHECK** `check.tls_cert_expiry`: Terraform check check.tls_cert_expiry reported status "fail".
   - Evidence: `messages=["Certificate expires in less than 14 days."]`
   - Recommendation: Resolve the failing check condition before applying.
-- **[HIGH] OUT_OF_BAND_DRIFT** `module.app.aws_security_group.web` (SECURITY): Out-of-band drift detected on module.app.aws_security_group.web.
+- **[HIGH] TF_OUT_OF_BAND_DRIFT** `module.app.aws_security_group.web` (SECURITY): Out-of-band drift detected on module.app.aws_security_group.web.
   - Recommendation: Review external console/API changes before reconciling state.
-- **[MEDIUM] MOVED_WITH_MUTATION** `module.app.aws_instance.api` (STANDARD): Resource moved from module.app.aws_instance.web to module.app.aws_instance.api with accompanying state/attribute changes.
+- **[MEDIUM] TF_MOVED_WITH_MUTATION** `module.app.aws_instance.api` (STANDARD): Resource moved from module.app.aws_instance.web to module.app.aws_instance.api with accompanying state/attribute changes.
   - Recommendation: Verify that attribute mutations or replacements accompanying this moved block are intentional.
-- **[MEDIUM] BREAKING_OUTPUT_CHANGE** `output.legacy_endpoint`: Root output "legacy_endpoint" is being deleted.
+- **[MEDIUM] TF_BREAKING_OUTPUT_CHANGE** `output.legacy_endpoint`: Root output "legacy_endpoint" is being deleted.
   - Recommendation: Verify no downstream workspaces consume this output via terraform_remote_state.
 
 ### Anomaly Glossary
 
-- **DESTRUCTIVE_STATEFUL_CHANGE** *(Destructive Stateful Change — `builtin`)*: A stateful resource (database, storage bucket, disk, or encryption key) is scheduled for permanent deletion or replacement, risking data loss or service disruption.
-- **FAILED_CHECK** *(Failed Condition Check — `builtin`)*: A Terraform check block, precondition, or postcondition evaluated to fail or error during planning.
-- **OUT_OF_BAND_DRIFT** *(Out-of-Band Drift — `builtin`)*: Live cloud infrastructure differs from the prior Terraform state due to changes made outside Terraform.
-- **BREAKING_OUTPUT_CHANGE** *(Breaking Output Change — `builtin`)*: A root module output is being deleted, which can break downstream workspaces reading it via terraform_remote_state.
-- **MOVED_WITH_MUTATION** *(Moved Resource With Mutation — `builtin`)*: A resource addressed via a moved block also undergoes an update, replacement, or deletion in the same plan rather than a pure state-only rename.
+- **TF_DESTRUCTIVE_STATEFUL_CHANGE** *(Destructive Stateful Change — `builtin`)*: A stateful resource (database, storage bucket, disk, or encryption key) is scheduled for permanent deletion or replacement, risking data loss or service disruption.
+- **TF_FAILED_CHECK** *(Failed Condition Check — `builtin`)*: A Terraform check block, precondition, or postcondition evaluated to fail or error during planning.
+- **TF_OUT_OF_BAND_DRIFT** *(Out-of-Band Drift — `builtin`)*: Live cloud infrastructure differs from the prior Terraform state due to changes made outside Terraform.
+- **TF_BREAKING_OUTPUT_CHANGE** *(Breaking Output Change — `builtin`)*: A root module output is being deleted, which can break downstream workspaces reading it via terraform_remote_state.
+- **TF_MOVED_WITH_MUTATION** *(Moved Resource With Mutation — `builtin`)*: A resource addressed via a moved block also undergoes an update, replacement, or deletion in the same plan rather than a pure state-only rename.
 
 ## Destructions & Replacements
 

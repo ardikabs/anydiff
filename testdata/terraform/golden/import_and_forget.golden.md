@@ -9,18 +9,18 @@
 
 ## Anomalies (3)
 
-- **[CRITICAL] DESTRUCTIVE_STATEFUL_CHANGE** `module.legacy.aws_db_instance.imported_replace` (STATEFUL): Stateful resource module.legacy.aws_db_instance.imported_replace is scheduled for destroy-before-create replacement.
+- **[CRITICAL] TF_DESTRUCTIVE_STATEFUL_CHANGE** `module.legacy.aws_db_instance.imported_replace` (STATEFUL): Stateful resource module.legacy.aws_db_instance.imported_replace is scheduled for destroy-before-create replacement.
   - Recommendation: Verify backups, lifecycle prevent_destroy, or moved blocks before applying.
-- **[HIGH] DESTRUCTIVE_STATEFUL_CHANGE** `module.legacy.aws_s3_bucket.staging_logs` (STATEFUL): Stateful resource module.legacy.aws_s3_bucket.staging_logs is scheduled for create-before-destroy replacement (original instance is destroyed; check data-loss and naming-collision risk).
+- **[HIGH] TF_DESTRUCTIVE_STATEFUL_CHANGE** `module.legacy.aws_s3_bucket.staging_logs` (STATEFUL): Stateful resource module.legacy.aws_s3_bucket.staging_logs is scheduled for create-before-destroy replacement (original instance is destroyed; check data-loss and naming-collision risk).
   - Recommendation: Verify backups, lifecycle prevent_destroy, or moved blocks before applying.
-- **[MEDIUM] UNKNOWN_REPLACE_TRIGGER** `module.network.aws_subnet.cascade` (NETWORK): Replacement of module.network.aws_subnet.cascade is triggered by an attribute that is (known after apply).
+- **[MEDIUM] TF_UNKNOWN_REPLACE_TRIGGER** `module.network.aws_subnet.cascade` (NETWORK): Replacement of module.network.aws_subnet.cascade is triggered by an attribute that is (known after apply).
   - Evidence: `replace_paths=[["vpc_id"]]`
   - Recommendation: Verify upstream computed dependencies causing replacement before applying.
 
 ### Anomaly Glossary
 
-- **DESTRUCTIVE_STATEFUL_CHANGE** *(Destructive Stateful Change — `builtin`)*: A stateful resource (database, storage bucket, disk, or encryption key) is scheduled for permanent deletion or replacement, risking data loss or service disruption.
-- **UNKNOWN_REPLACE_TRIGGER** *(Unknown Replace Trigger — `builtin`)*: A force-new attribute listed in replace_paths resolves to (known after apply), indicating an upstream computed change may cascade into resource replacement.
+- **TF_DESTRUCTIVE_STATEFUL_CHANGE** *(Destructive Stateful Change — `builtin`)*: A stateful resource (database, storage bucket, disk, or encryption key) is scheduled for permanent deletion or replacement, risking data loss or service disruption.
+- **TF_UNKNOWN_REPLACE_TRIGGER** *(Unknown Replace Trigger — `builtin`)*: A force-new attribute listed in replace_paths resolves to (known after apply), indicating an upstream computed change may cascade into resource replacement.
 
 ## Destructions & Replacements
 

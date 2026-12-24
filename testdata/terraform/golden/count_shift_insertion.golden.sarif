@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "anydiff",
+          "version": "0.1.0",
+          "informationUri": "https://github.com/ardikabs/anydiff",
+          "rules": [
+            {
+              "id": "TF_COUNT_INDEX_SHIFT",
+              "name": "TfCountIndexShift",
+              "shortDescription": {
+                "text": "Count Index Shift"
+              },
+              "fullDescription": {
+                "text": "Removing or inserting an element in a count-indexed resource or module shifted subsequent numeric indices, causing unexpected updates or replacements."
+              },
+              "help": {
+                "text": "Hold apply. Refactor from count (list) to for_each (map keyed by stable identifier) and add moved blocks."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "deprecatedIds": [
+                "COUNT_INDEX_SHIFT"
+              ],
+              "properties": {
+                "tags": [
+                  "anydiff",
+                  "terraform"
+                ],
+                "source": "builtin",
+                "security-severity": "8.0"
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "TF_COUNT_INDEX_SHIFT",
+          "ruleIndex": 0,
+          "level": "error",
+          "message": {
+            "text": "Inserting count element(s) on module.network.aws_subnet.app caused existing indices to shift by offset 1 (1 tail creation(s))."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "module.network.aws_subnet.app",
+                  "kind": "resource"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "severity": "CRITICAL",
+            "risk_tier": "NETWORK",
+            "module_managed": true,
+            "recommendation": "Hold apply. Refactor from count (list) to for_each (map keyed by stable identifier) and add moved blocks.",
+            "evidence": {
+              "offset": 1,
+              "shifted_pairs": [
+                {
+                  "changed_key_similarity": 1,
+                  "from": "index[1].before",
+                  "matched_identity_fields": [
+                    "cidr_block=10.2.10.0/24"
+                  ],
+                  "to": "index[2].after"
+                },
+                {
+                  "changed_key_similarity": 1,
+                  "from": "index[2].before",
+                  "matched_identity_fields": [
+                    "cidr_block=10.2.20.0/24"
+                  ],
+                  "to": "index[3].after"
+                }
+              ],
+              "tail_events": [
+                "module.network.aws_subnet.app[3] (create)"
+              ]
+            }
+          }
+        }
+      ],
+      "properties": {
+        "adapter": "terraform",
+        "tool": "terraform",
+        "tool_version": "1.9.8",
+        "format_version": "1.2",
+        "has_changes": true,
+        "stats": {
+          "create": 1,
+          "delete": 0,
+          "drift": 0,
+          "forget": 0,
+          "formatting_only_skipped": 0,
+          "import": 0,
+          "moved": 0,
+          "no_op_skipped": 1,
+          "replace": 2,
+          "total_evaluated": 4,
+          "update": 0
+        }
+      }
+    }
+  ]
+}

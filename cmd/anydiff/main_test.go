@@ -229,13 +229,13 @@ thresholds:
   collapse_count: 5
 anomalies:
   severity_overrides:
-    STANDALONE_NEW_RESOURCE: CRITICAL
+    TF_STANDALONE_NEW_RESOURCE: CRITICAL
 `
 	if err := os.WriteFile(cfgPath, []byte(cfgYAML), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	// Config overrides STANDALONE_NEW_RESOURCE -> CRITICAL, so --fail-on CRITICAL returns exit 2.
+	// Config overrides TF_STANDALONE_NEW_RESOURCE -> CRITICAL, so --fail-on CRITICAL returns exit 2.
 	var stdout, stderr bytes.Buffer
 	code := run(
 		[]string{"tf", "-i", "../../testdata/terraform/fresh_vs_existing_module.json", "-c", cfgPath, "--fail-on", "CRITICAL"},
@@ -458,31 +458,31 @@ func TestExampleRulePacksCompileAndExecute(t *testing.T) {
 		{
 			name:      "terraform-custom-rules-fresh-module",
 			args:      []string{"tf", "-i", "../../testdata/terraform/fresh_vs_existing_module.json", "-c", "../../rules/terraform.yaml", "-f", "markdown"},
-			wantCode:  "HIGH_RISK_FRESH_MODULE_REVIEW",
+			wantCode:  "TF_HIGH_RISK_FRESH_MODULE_REVIEW",
 			wantTitle: "High-Risk Fresh Module Provisioning",
 		},
 		{
 			name:      "terraform-custom-rules-wildcard-iam",
 			args:      []string{"tf", "-i", "../../testdata/terraform/embedded_json_policy.json", "-c", "../../rules/terraform.yaml", "-f", "markdown"},
-			wantCode:  "WILDCARD_IAM_POLICY_CHANGE",
+			wantCode:  "TF_WILDCARD_IAM_POLICY_CHANGE",
 			wantTitle: "Wildcard IAM Policy Escalation",
 		},
 		{
 			name:      "terraform-custom-rules-network-replace",
 			args:      []string{"tf", "-i", "../../testdata/terraform/count_shift_removal.json", "-c", "../../rules/terraform.yaml", "-f", "markdown"},
-			wantCode:  "NETWORK_DESTROY_BEFORE_CREATE",
+			wantCode:  "TF_NETWORK_DESTROY_BEFORE_CREATE",
 			wantTitle: "Network Resource Destroy-Before-Create Replacement",
 		},
 		{
 			name:      "terraform-custom-rules-import-replace",
 			args:      []string{"tf", "-i", "../../testdata/terraform/import_and_forget.json", "-c", "../../rules/terraform.yaml", "-f", "markdown"},
-			wantCode:  "IMPORT_WITH_REPLACEMENT",
+			wantCode:  "TF_IMPORT_WITH_REPLACEMENT",
 			wantTitle: "Imported Resource Scheduled for Replacement",
 		},
 		{
 			name:      "terraform-custom-rules-secret-rotated",
 			args:      []string{"tf", "-i", "../../testdata/terraform/sensitive_redaction.json", "-c", "../../rules/terraform.yaml", "-f", "markdown"},
-			wantCode:  "SENSITIVE_SECRET_ROTATED",
+			wantCode:  "TF_SENSITIVE_SECRET_ROTATED",
 			wantTitle: "Sensitive Credential Value Rotated",
 		},
 		{
@@ -559,5 +559,207 @@ func TestCLITableFormatNoColor(t *testing.T) {
 	}
 	if strings.Contains(stdout.String(), "\x1b") {
 		t.Fatalf("expected no escape bytes, got:\n%q", stdout.String())
+	}
+}
+
+func TestCLISARIFFormat(t *testing.T) {
+	const diff = "diff --git a/Makefile b/Makefile\n" +
+		"index 1111111..2222222 100644\n" +
+		"--- a/Makefile\n" +
+		"+++ b/Makefile\n" +
+		"@@ -1,3 +1,3 @@\n" +
+		" all:\n" +
+		"-\tgo build ./...\n" +
+		"+\tgo build -trimpath ./...\n" +
+		" \n"
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"repo", "-f", "sarif"}, strings.NewReader(diff), &stdout, &stderr)
+	if code != 0 || stderr.Len() != 0 {
+		t.Fatalf("expected exit 0, got code=%d stderr=%q", code, stderr.String())
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal(stdout.Bytes(), &parsed); err != nil {
+		t.Fatalf("stdout is not valid JSON: %v\n%s", err, stdout.String())
+	}
+	if parsed["version"] != "2.1.0" {
+		t.Fatalf("unexpected SARIF version: %v", parsed["version"])
+	}
+	if !strings.Contains(stdout.String(), "REPO_SENSITIVE_FILE_MODIFIED") {
+		t.Fatalf("expected REPO_SENSITIVE_FILE_MODIFIED in SARIF output:\n%s", stdout.String())
+	}
+}
+
+// typoRulesYAML holds the three silent-typo rules from the rule-safety design
+// plus one valid rule that must keep firing.
+const typoRulesYAML = `
+rules:
+  - name: typo-coalesce
+    adapter: tf
+    when: 'any(data.digest.changes.updatez ?? [], {true})'
+    code: TYPO_COALESCE
+    severity: low
+    summary: s
+  - name: typo-predicate
+    adapter: tf
+    when: 'any(data.digest.changes.updates, {.typ == "aws_s3_bucket"})'
+    code: TYPO_PREDICATE
+    severity: low
+    summary: s
+  - name: typo-bare
+    adapter: tf
+    when: 'any(data.digest.changes.updatez, {true})'
+    code: TYPO_BARE
+    severity: low
+    summary: s
+  - name: always
+    adapter: tf
+    when: "true"
+    code: TF_ALWAYS
+    severity: low
+    summary: s
+`
+
+const driftPlanPath = "../../testdata/terraform/drift_and_moves.json"
+
+func writeTypoConfig(t *testing.T, extra string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), ".anydiff.yaml")
+	if err := os.WriteFile(path, []byte(extra+typoRulesYAML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestCLIRuleProblemsWarnByDefault(t *testing.T) {
+	cfgPath := writeTypoConfig(t, "")
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"tf", "-c", cfgPath, "-i", driftPlanPath}, strings.NewReader(""), &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("expected exit 0, got %d stderr=%q", code, stderr.String())
+	}
+	for _, rule := range []string{"typo-coalesce", "typo-predicate", "typo-bare"} {
+		if !strings.Contains(stderr.String(), `anydiff: rule "`+rule+`": `) {
+			t.Fatalf("stderr has no line for rule %s:\n%s", rule, stderr.String())
+		}
+	}
+	if !strings.Contains(stderr.String(), `unknown field "updatez"`) || !strings.Contains(stderr.String(), `unknown field "typ"`) {
+		t.Fatalf("stderr is missing the unknown-field warnings:\n%s", stderr.String())
+	}
+	// Four problems (three at load, the bare rule's evaluation error at run), each
+	// once. The evaluation error continues on indented lines with the expression.
+	var problemLines []string
+	for _, line := range strings.Split(stderr.String(), "\n") {
+		if strings.HasPrefix(line, "anydiff") {
+			problemLines = append(problemLines, line)
+		}
+	}
+	if len(problemLines) != 4 {
+		t.Fatalf("stderr has %d problem lines, want 4:\n%s", len(problemLines), stderr.String())
+	}
+	for _, line := range problemLines {
+		if !strings.HasPrefix(line, `anydiff: rule "`) || strings.Count(stderr.String(), line) != 1 {
+			t.Fatalf("line %q is malformed or printed more than once:\n%s", line, stderr.String())
+		}
+	}
+	for _, want := range []string{"TF_ALWAYS", "TF_OUT_OF_BAND_DRIFT"} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Fatalf("stdout lost %s:\n%s", want, stdout.String())
+		}
+	}
+}
+
+func TestCLIFailFast(t *testing.T) {
+	cases := []struct {
+		name string
+		args []string
+		yaml string
+	}{
+		{"flag", []string{"--fail-fast"}, ""},
+		{"config key", nil, "rules_fail_fast: true\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfgPath := writeTypoConfig(t, tc.yaml)
+			args := append([]string{"tf", "-c", cfgPath, "-i", driftPlanPath}, tc.args...)
+
+			var stdout, stderr bytes.Buffer
+			code := run(args, strings.NewReader(""), &stdout, &stderr)
+			if code != 1 {
+				t.Fatalf("expected exit 1, got %d stderr=%q", code, stderr.String())
+			}
+			if stdout.Len() != 0 {
+				t.Fatalf("a failed run must not write a digest, got %q", stdout.String())
+			}
+			out := stderr.String()
+			if strings.Contains(out, "panic:") || strings.Contains(out, "goroutine ") {
+				t.Fatalf("stderr carries a Go panic:\n%s", out)
+			}
+			lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+			// The three load problems, then one short line saying why the run stopped.
+			if len(lines) != 4 {
+				t.Fatalf("stderr has %d lines, want 4:\n%s", len(lines), out)
+			}
+			for _, line := range lines {
+				if !strings.HasPrefix(line, "anydiff") || strings.Count(out, line) != 1 {
+					t.Fatalf("line %q is malformed or printed more than once:\n%s", line, out)
+				}
+			}
+			want := `anydiff tf: rule "typo-coalesce" stopped the run (fail-fast); 3 rule problems reported`
+			if last := lines[len(lines)-1]; last != want {
+				t.Fatalf("last line = %q, want %q", last, want)
+			}
+		})
+	}
+}
+
+// A warning among the problems counts but is not named: the stop line names the
+// rule with on_error: fail and says that is why the run stopped.
+func TestCLIOnErrorFailAmongWarnings(t *testing.T) {
+	const rules = `
+rules:
+  - name: warn-one
+    adapter: tf
+    when: 'data.digest.changes.updatez > 1'
+    code: TF_W
+    severity: low
+    summary: w
+  - name: rt-fail
+    adapter: tf
+    on_error: fail
+    when: 'len(meta.nothing) > 0'
+    code: TF_A
+    severity: high
+    summary: a
+`
+	cfgPath := filepath.Join(t.TempDir(), ".anydiff.yaml")
+	if err := os.WriteFile(cfgPath, []byte(rules), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"tf", "-c", cfgPath, "-i", driftPlanPath}, strings.NewReader(""), &stdout, &stderr)
+	if code != 1 || stdout.Len() != 0 {
+		t.Fatalf("code=%d stdout=%q stderr=%q, want exit 1 and no digest", code, stdout.String(), stderr.String())
+	}
+	out := stderr.String()
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	if last, want := lines[len(lines)-1], `anydiff tf: rule "rt-fail" stopped the run (on_error: fail); 3 rule problems reported`; last != want {
+		t.Fatalf("last line = %q, want %q\n%s", last, want, out)
+	}
+	if strings.Count(out, `rule "warn-one"`) != 2 || strings.Contains(out, "detector rule:") {
+		t.Fatalf("stderr =\n%s\nwant two warn-one problem lines and no detector prefix", out)
+	}
+}
+
+func TestCLIFailFastFlagOnEverySubcommand(t *testing.T) {
+	for _, sub := range []string{"tf", "k8s", "repo"} {
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{sub, "--help"}, strings.NewReader(""), &stdout, &stderr); code != 0 ||
+			!strings.Contains(stdout.String(), "--fail-fast") ||
+			!strings.Contains(stdout.String(), "Stop the run on any custom rule problem instead of warning on stderr") {
+			t.Fatalf("%s --help does not document --fail-fast: code=%d\n%s", sub, code, stdout.String())
+		}
 	}
 }

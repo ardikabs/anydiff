@@ -202,7 +202,7 @@ func TestPipelineHookMutationsAcrossStages(t *testing.T) {
 			Address:  "go.mod",
 			Summary:  "Second rule check",
 		},
-	}, false, nil)
+	}, rule.BuildOptions{})
 	if err != nil {
 		t.Fatalf("rule.Build: %v", err)
 	}

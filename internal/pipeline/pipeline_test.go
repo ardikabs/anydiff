@@ -454,7 +454,7 @@ func TestTriggeredGlossaryWithRules(t *testing.T) {
 			Description: "Raised alongside the exec rule.",
 		},
 	}
-	dets, err := rule.Build(model.AdapterTerraform, rules, true, nil)
+	dets, err := rule.Build(model.AdapterTerraform, rules, rule.BuildOptions{EnableExec: true})
 	if err != nil {
 		t.Fatalf("rule.Build: %v", err)
 	}
@@ -1023,7 +1023,7 @@ func TestExecuteTableFormat(t *testing.T) {
 func TestExecuteUnsupportedFormatListsTable(t *testing.T) {
 	minimalPlan := &terraform.Plan{FormatVersion: "1.2"}
 	_, err := pipeline.Execute(context.Background(), minimalPlan, pipeline.Options{Adapter: terraform.Adapter{}, Format: "yaml"})
-	if err == nil || !strings.Contains(err.Error(), "(supported: json, markdown, table)") {
+	if err == nil || !strings.Contains(err.Error(), "(supported: json, markdown, table, sarif)") {
 		t.Fatalf("expected supported-format list in error, got %v", err)
 	}
 }
@@ -1047,5 +1047,68 @@ func TestPreRenderHookSwitchesToTable(t *testing.T) {
 	}
 	if out := string(res.Output); !strings.Contains(out, "anydiff Summary") || strings.HasPrefix(out, "{") || strings.HasPrefix(out, "# ") {
 		t.Fatalf("expected pre_render to switch output to table, got:\n%s", res.Output)
+	}
+}
+
+func TestApplyAnomalyPolicyLegacyCodes(t *testing.T) {
+	tests := []struct {
+		name         string
+		disabled     map[string]bool
+		overrides    map[string]model.Severity
+		wantRemoved  bool
+		wantSeverity model.Severity
+	}{
+		{
+			name:        "legacy code disables",
+			disabled:    map[string]bool{"FAILED_CHECK": true},
+			wantRemoved: true,
+		},
+		{
+			name:        "new code disables",
+			disabled:    map[string]bool{"TF_FAILED_CHECK": true},
+			wantRemoved: true,
+		},
+		{
+			name:         "legacy code overrides severity",
+			overrides:    map[string]model.Severity{"FAILED_CHECK": model.SeverityLow},
+			wantSeverity: model.SeverityLow,
+		},
+		{
+			name: "new code override wins over legacy",
+			overrides: map[string]model.Severity{
+				"FAILED_CHECK":    model.SeverityLow,
+				"TF_FAILED_CHECK": model.SeverityCritical,
+			},
+			wantSeverity: model.SeverityCritical,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			digest := &model.Digest{Anomalies: []model.Anomaly{
+				{Code: model.AnomalyFailedCheck, Severity: model.SeverityHigh},
+			}}
+			cfg := config.Default()
+			for k, v := range tt.disabled {
+				cfg.DisabledAnomalies[k] = v
+			}
+			for k, v := range tt.overrides {
+				cfg.SeverityOverrides[k] = v
+			}
+
+			pipeline.ApplyAnomalyPolicy(digest, cfg)
+
+			if tt.wantRemoved {
+				if len(digest.Anomalies) != 0 {
+					t.Fatalf("expected anomaly removed, got %+v", digest.Anomalies)
+				}
+				return
+			}
+			if len(digest.Anomalies) != 1 {
+				t.Fatalf("expected 1 anomaly, got %+v", digest.Anomalies)
+			}
+			if got := digest.Anomalies[0].Severity; got != tt.wantSeverity {
+				t.Fatalf("severity = %s, want %s", got, tt.wantSeverity)
+			}
+		})
 	}
 }
