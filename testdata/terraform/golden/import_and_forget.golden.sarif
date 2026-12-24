@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "anydiff",
+          "version": "0.1.0",
+          "informationUri": "https://github.com/ardikabs/anydiff",
+          "rules": [
+            {
+              "id": "TF_DESTRUCTIVE_STATEFUL_CHANGE",
+              "name": "TfDestructiveStatefulChange",
+              "shortDescription": {
+                "text": "Destructive Stateful Change"
+              },
+              "fullDescription": {
+                "text": "A stateful resource (database, storage bucket, disk, or encryption key) is scheduled for permanent deletion or replacement, risking data loss or service disruption."
+              },
+              "help": {
+                "text": "Verify backups, lifecycle prevent_destroy, or moved blocks before applying."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "deprecatedIds": [
+                "DESTRUCTIVE_STATEFUL_CHANGE"
+              ],
+              "properties": {
+                "tags": [
+                  "anydiff",
+                  "terraform"
+                ],
+                "source": "builtin",
+                "security-severity": "9.5"
+              }
+            },
+            {
+              "id": "TF_UNKNOWN_REPLACE_TRIGGER",
+              "name": "TfUnknownReplaceTrigger",
+              "shortDescription": {
+                "text": "Unknown Replace Trigger"
+              },
+              "fullDescription": {
+                "text": "A force-new attribute listed in replace_paths resolves to (known after apply), indicating an upstream computed change may cascade into resource replacement."
+              },
+              "help": {
+                "text": "Verify upstream computed dependencies causing replacement before applying."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "deprecatedIds": [
+                "UNKNOWN_REPLACE_TRIGGER"
+              ],
+              "properties": {
+                "tags": [
+                  "anydiff",
+                  "terraform"
+                ],
+                "source": "builtin",
+                "security-severity": "5.5"
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "TF_DESTRUCTIVE_STATEFUL_CHANGE",
+          "ruleIndex": 0,
+          "level": "error",
+          "message": {
+            "text": "Stateful resource module.legacy.aws_db_instance.imported_replace is scheduled for destroy-before-create replacement."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "module.legacy.aws_db_instance.imported_replace",
+                  "kind": "resource"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "severity": "CRITICAL",
+            "risk_tier": "STATEFUL",
+            "module_managed": true,
+            "recommendation": "Verify backups, lifecycle prevent_destroy, or moved blocks before applying."
+          }
+        },
+        {
+          "ruleId": "TF_DESTRUCTIVE_STATEFUL_CHANGE",
+          "ruleIndex": 0,
+          "level": "error",
+          "message": {
+            "text": "Stateful resource module.legacy.aws_s3_bucket.staging_logs is scheduled for create-before-destroy replacement (original instance is destroyed; check data-loss and naming-collision risk)."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "module.legacy.aws_s3_bucket.staging_logs",
+                  "kind": "resource"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "severity": "HIGH",
+            "risk_tier": "STATEFUL",
+            "module_managed": true,
+            "recommendation": "Verify backups, lifecycle prevent_destroy, or moved blocks before applying."
+          }
+        },
+        {
+          "ruleId": "TF_UNKNOWN_REPLACE_TRIGGER",
+          "ruleIndex": 1,
+          "level": "warning",
+          "message": {
+            "text": "Replacement of module.network.aws_subnet.cascade is triggered by an attribute that is (known after apply)."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "module.network.aws_subnet.cascade",
+                  "kind": "resource"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "severity": "MEDIUM",
+            "risk_tier": "NETWORK",
+            "module_managed": true,
+            "recommendation": "Verify upstream computed dependencies causing replacement before applying.",
+            "evidence": {
+              "replace_paths": [
+                [
+                  "vpc_id"
+                ]
+              ]
+            }
+          }
+        }
+      ],
+      "properties": {
+        "adapter": "terraform",
+        "tool": "terraform",
+        "tool_version": "1.10.2",
+        "format_version": "1.2",
+        "has_changes": true,
+        "stats": {
+          "create": 0,
+          "delete": 1,
+          "drift": 0,
+          "forget": 1,
+          "formatting_only_skipped": 0,
+          "import": 3,
+          "moved": 0,
+          "no_op_skipped": 0,
+          "replace": 3,
+          "total_evaluated": 8,
+          "update": 0
+        }
+      }
+    }
+  ]
+}

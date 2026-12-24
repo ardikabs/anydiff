@@ -5,22 +5,47 @@ import (
 	"encoding/json"
 	"maps"
 	"sort"
+	"strings"
 )
 
 // Built-in Terraform anomaly code constants emitted by the Terraform adapter.
 const (
-	AnomalyCountIndexShift               = "COUNT_INDEX_SHIFT"
-	AnomalyIncompleteRepetitionMigration = "INCOMPLETE_REPETITION_MIGRATION"
-	AnomalyDestructiveStatefulChange     = "DESTRUCTIVE_STATEFUL_CHANGE"
-	AnomalyStandaloneNewResource         = "STANDALONE_NEW_RESOURCE"
-	AnomalyStandaloneResourceChange      = "STANDALONE_RESOURCE_CHANGE"
-	AnomalyPossibleMissingMovedBlock     = "POSSIBLE_MISSING_MOVED_BLOCK"
-	AnomalyMovedWithMutation             = "MOVED_WITH_MUTATION"
-	AnomalyUnknownReplaceTrigger         = "UNKNOWN_REPLACE_TRIGGER"
-	AnomalyOutOfBandDrift                = "OUT_OF_BAND_DRIFT"
-	AnomalyBreakingOutputChange          = "BREAKING_OUTPUT_CHANGE"
-	AnomalyFailedCheck                   = "FAILED_CHECK"
+	AnomalyCountIndexShift               = "TF_COUNT_INDEX_SHIFT"
+	AnomalyIncompleteRepetitionMigration = "TF_INCOMPLETE_REPETITION_MIGRATION"
+	AnomalyDestructiveStatefulChange     = "TF_DESTRUCTIVE_STATEFUL_CHANGE"
+	AnomalyStandaloneNewResource         = "TF_STANDALONE_NEW_RESOURCE"
+	AnomalyStandaloneResourceChange      = "TF_STANDALONE_RESOURCE_CHANGE"
+	AnomalyPossibleMissingMovedBlock     = "TF_POSSIBLE_MISSING_MOVED_BLOCK"
+	AnomalyMovedWithMutation             = "TF_MOVED_WITH_MUTATION"
+	AnomalyUnknownReplaceTrigger         = "TF_UNKNOWN_REPLACE_TRIGGER"
+	AnomalyOutOfBandDrift                = "TF_OUT_OF_BAND_DRIFT"
+	AnomalyBreakingOutputChange          = "TF_BREAKING_OUTPUT_CHANGE"
+	AnomalyFailedCheck                   = "TF_FAILED_CHECK"
 )
+
+// LegacyAnomalyCodes maps each built-in Terraform anomaly code to the
+// unprefixed code it carried before the TF_ prefix was introduced. Policy
+// resolution and SARIF deprecatedIds use it to keep old configs working.
+var LegacyAnomalyCodes = map[string]string{
+	AnomalyCountIndexShift:               "COUNT_INDEX_SHIFT",
+	AnomalyIncompleteRepetitionMigration: "INCOMPLETE_REPETITION_MIGRATION",
+	AnomalyDestructiveStatefulChange:     "DESTRUCTIVE_STATEFUL_CHANGE",
+	AnomalyStandaloneNewResource:         "STANDALONE_NEW_RESOURCE",
+	AnomalyStandaloneResourceChange:      "STANDALONE_RESOURCE_CHANGE",
+	AnomalyPossibleMissingMovedBlock:     "POSSIBLE_MISSING_MOVED_BLOCK",
+	AnomalyMovedWithMutation:             "MOVED_WITH_MUTATION",
+	AnomalyUnknownReplaceTrigger:         "UNKNOWN_REPLACE_TRIGGER",
+	AnomalyOutOfBandDrift:                "OUT_OF_BAND_DRIFT",
+	AnomalyBreakingOutputChange:          "BREAKING_OUTPUT_CHANGE",
+	AnomalyFailedCheck:                   "FAILED_CHECK",
+}
+
+// LegacyCodeFor returns the pre-TF_ code for a built-in Terraform anomaly code.
+// The input is trimmed and upper-cased before lookup.
+func LegacyCodeFor(code string) (string, bool) {
+	legacy, ok := LegacyAnomalyCodes[strings.ToUpper(strings.TrimSpace(code))]
+	return legacy, ok
+}
 
 // Terraform stat metric keys reported in Digest.Stats.
 const (

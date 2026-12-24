@@ -58,9 +58,9 @@ thresholds:
   max_output_bytes: 0
 anomalies:
   disabled:
-    - STANDALONE_RESOURCE_CHANGE
+    - TF_STANDALONE_RESOURCE_CHANGE
   severity_overrides:
-    STANDALONE_NEW_RESOURCE: CRITICAL
+    TF_STANDALONE_NEW_RESOURCE: CRITICAL
 identity_fields:
   - custom_uid
   - name
@@ -89,7 +89,7 @@ risk_tiers:
 		t.Fatalf("unexpected collapse/bytes thresholds: %+v", cfg)
 	}
 	if !cfg.DisabledAnomalies[model.AnomalyStandaloneResourceChange] {
-		t.Fatal("expected STANDALONE_RESOURCE_CHANGE disabled")
+		t.Fatal("expected TF_STANDALONE_RESOURCE_CHANGE disabled")
 	}
 	if cfg.SeverityOverrides[model.AnomalyStandaloneNewResource] != model.SeverityCritical {
 		t.Fatalf("unexpected severity override: %+v", cfg.SeverityOverrides)
@@ -150,7 +150,7 @@ risk_tiers:
 	badYAML := []string{
 		"thresholds:\n  count_shift_similarity: 1.5\n",
 		"thresholds:\n  collapse_count: -1\n",
-		"anomalies:\n  severity_overrides:\n    STANDALONE_NEW_RESOURCE: EXTREME\n",
+		"anomalies:\n  severity_overrides:\n    TF_STANDALONE_NEW_RESOURCE: EXTREME\n",
 		"thresholds: [invalid",
 	}
 	for _, raw := range badYAML {

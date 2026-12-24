@@ -874,7 +874,7 @@ func (c *Config) ClassifyRiskTier(resourceType string) model.RiskTier {
 }
 
 // IsStandaloneAllowlisted reports whether a root-level resource is exempt from
-// STANDALONE_NEW_RESOURCE and STANDALONE_RESOURCE_CHANGE anomalies.
+// TF_STANDALONE_NEW_RESOURCE and TF_STANDALONE_RESOURCE_CHANGE anomalies.
 func (c *Config) IsStandaloneAllowlisted(resourceType, address string) bool {
 	for _, pat := range c.StandaloneAllowlist.ResourceTypes {
 		if MatchGlob(pat, resourceType) {

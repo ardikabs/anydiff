@@ -105,7 +105,7 @@ func sharedFlags(inputUsage string) []cli.Flag {
 			Name:    "format",
 			Aliases: []string{"f"},
 			Value:   "json",
-			Usage:   "Output format: json, markdown, or table",
+			Usage:   "Output format: json, markdown, table, or sarif",
 		},
 		&cli.BoolFlag{
 			Name:  "no-color",

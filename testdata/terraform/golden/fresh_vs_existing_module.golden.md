@@ -9,15 +9,15 @@
 
 ## Anomalies (2)
 
-- **[HIGH] STANDALONE_NEW_RESOURCE** `aws_s3_bucket.adhoc_exports` (STATEFUL): New resource aws_s3_bucket.adhoc_exports created directly in root module outside any module.
+- **[HIGH] TF_STANDALONE_NEW_RESOURCE** `aws_s3_bucket.adhoc_exports` (STATEFUL): New resource aws_s3_bucket.adhoc_exports created directly in root module outside any module.
   - Recommendation: Encapsulate root resources inside a reusable module unless intentionally standalone.
-- **[LOW] STANDALONE_RESOURCE_CHANGE** `aws_instance.legacy_bastion` (STANDARD): Root-level standalone resource aws_instance.legacy_bastion is being updated.
+- **[LOW] TF_STANDALONE_RESOURCE_CHANGE** `aws_instance.legacy_bastion` (STANDARD): Root-level standalone resource aws_instance.legacy_bastion is being updated.
   - Recommendation: Verify root-level infrastructure changes directly or migrate to a module.
 
 ### Anomaly Glossary
 
-- **STANDALONE_NEW_RESOURCE** *(Standalone New Root Resource — `builtin`)*: A non-allowlisted resource is being created directly in the root module instead of inside a reusable module.
-- **STANDALONE_RESOURCE_CHANGE** *(Standalone Root Resource Change — `builtin`)*: An existing non-allowlisted resource defined directly in the root module is being updated, replaced, or deleted.
+- **TF_STANDALONE_NEW_RESOURCE** *(Standalone New Root Resource — `builtin`)*: A non-allowlisted resource is being created directly in the root module instead of inside a reusable module.
+- **TF_STANDALONE_RESOURCE_CHANGE** *(Standalone Root Resource Change — `builtin`)*: An existing non-allowlisted resource defined directly in the root module is being updated, replaced, or deleted.
 
 ## Creations & Imports
 

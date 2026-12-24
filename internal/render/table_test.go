@@ -429,7 +429,7 @@ func TestRenderWithOptionsTable(t *testing.T) {
 }
 
 func TestSupportedFormat(t *testing.T) {
-	for _, f := range []string{"json", "markdown", "table"} {
+	for _, f := range []string{"json", "markdown", "table", "sarif"} {
 		if !SupportedFormat(f) {
 			t.Fatalf("%q should be supported", f)
 		}

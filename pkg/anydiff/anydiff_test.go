@@ -3,6 +3,7 @@ package anydiff_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -705,7 +706,7 @@ rules:
 		t.Fatalf("glossary entry = %+v (ok=%v)", desc, ok)
 	}
 	prior := strings.Join(det.seenPrior, ",")
-	if !strings.Contains(prior, "YAML_FIRST") || !strings.Contains(prior, "DESTRUCTIVE_STATEFUL_CHANGE") {
+	if !strings.Contains(prior, "YAML_FIRST") || !strings.Contains(prior, "TF_DESTRUCTIVE_STATEFUL_CHANGE") {
 		t.Fatalf("SDK detector should see built-in and YAML rule findings, saw %s", prior)
 	}
 }
@@ -792,7 +793,63 @@ func TestDigestTableFormat(t *testing.T) {
 func TestUnsupportedFormatListsTable(t *testing.T) {
 	_, err := anydiff.Digest(context.Background(), anydiff.ModeRepo,
 		anydiff.WithInputBytes([]byte("")), anydiff.WithFormat("xml"))
-	if err == nil || !strings.Contains(err.Error(), "(supported: json, markdown, table)") {
+	if err == nil || !strings.Contains(err.Error(), "(supported: json, markdown, table, sarif)") {
 		t.Fatalf("expected supported-format list in error, got %v", err)
+	}
+}
+
+const makefileDiff = `diff --git a/Makefile b/Makefile
+index 1111111..2222222 100644
+--- a/Makefile
++++ b/Makefile
+@@ -1,3 +1,3 @@
+ all:
+-	go build ./...
++	go build -trimpath ./...
+ 
+`
+
+func TestDigestSARIFFormat(t *testing.T) {
+	res, err := anydiff.Digest(context.Background(), anydiff.ModeRepo,
+		anydiff.WithInputBytes([]byte(makefileDiff)),
+		anydiff.WithFormat(anydiff.FormatSARIF),
+	)
+	if err != nil {
+		t.Fatalf("Digest sarif: %v", err)
+	}
+
+	var log struct {
+		Version string `json:"version"`
+		Runs    []struct {
+			Results []struct {
+				RuleID string `json:"ruleId"`
+			} `json:"results"`
+		} `json:"runs"`
+	}
+	if err := json.Unmarshal(res.Output, &log); err != nil {
+		t.Fatalf("SARIF output is not valid JSON: %v\n%s", err, res.Output)
+	}
+	if log.Version != "2.1.0" {
+		t.Fatalf("version = %q, want 2.1.0", log.Version)
+	}
+	if len(log.Runs) != 1 {
+		t.Fatalf("expected 1 run, got %d", len(log.Runs))
+	}
+	found := false
+	for _, r := range log.Runs[0].Results {
+		if r.RuleID == "REPO_SENSITIVE_FILE_MODIFIED" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected a REPO_SENSITIVE_FILE_MODIFIED result, got %+v", log.Runs[0].Results)
+	}
+
+	out, _, err := anydiff.Render(res.Digest, anydiff.FormatSARIF, 0)
+	if err != nil {
+		t.Fatalf("Render sarif: %v", err)
+	}
+	if !bytes.Equal(out, res.Output) {
+		t.Fatalf("Render output differs from Digest output")
 	}
 }

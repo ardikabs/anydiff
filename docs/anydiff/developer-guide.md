@@ -21,14 +21,14 @@ anydiff/
 │   ├── redact/                   # Generic recursive two-sided union redaction tree & value comparison
 │   ├── diff/                     # Minimal attr diffs, UTF-8 safe truncation, IAM JSON diff, similarity scoring
 │   ├── rule/                     # Wraps rules: entries (expr + exec) and SDK Go detectors for the detect stage
-│   ├── render/                   # Shared deterministic JSON & Markdown renderers + budget trimming framework
+│   ├── render/                   # Shared deterministic JSON, Markdown, table & SARIF renderers + budget trimming framework
 │   ├── pipeline/                 # Adapter interface, Stage interface, shared State, DefaultPipeline (9 stages) & Execute
 │   └── adapters/
 │       ├── terraform/            # Slim tfjson decoder, redaction, classification, Markdown/budget, 11 detectors
 │       ├── kubernetes/           # Multi-doc YAML/dir parser, Secret/env redaction, snapshot+diff, 8 detectors
 │       └── repo/                 # Pure unified git-diff parser, secret scrubbing, version/lockfile extractor, 7 detectors
 ├── rules/                        # Curated opt-in rules: packs (terraform, kubernetes, repo)
-├── testdata/                     # Synthetic fixtures + golden JSON/Markdown snapshots per adapter
+├── testdata/                     # Synthetic fixtures + golden JSON/Markdown/table/SARIF snapshots per adapter
 └── docs/
     └── anydiff/                  # getting-started.md, user-guide.md, sdk.md, references.md, anomaly-codes.md, hook-data-reference.md, developer-guide.md
 ```

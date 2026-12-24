@@ -31,6 +31,8 @@ const (
 	FormatMarkdown Format = "markdown"
 	// FormatTable renders a terminal summary dashboard (header, stats, anomalies, glossary).
 	FormatTable Format = "table"
+	// FormatSARIF renders a SARIF 2.1.0 log (one result per anomaly) for SARIF viewers and aggregators.
+	FormatSARIF Format = "sarif"
 )
 
 // Option configures a Digest execution.
@@ -194,7 +196,7 @@ func WithConfigBytes(data []byte) Option {
 	}
 }
 
-// WithFormat selects the rendered output format (FormatJSON, FormatMarkdown, or FormatTable).
+// WithFormat selects the rendered output format (FormatJSON, FormatMarkdown, FormatTable, or FormatSARIF).
 // Defaults to FormatJSON when omitted.
 func WithFormat(format Format) Option {
 	return func(o *options) {
@@ -203,7 +205,7 @@ func WithFormat(format Format) Option {
 }
 
 // WithColor enables ANSI colour in rendered output. It only affects FormatTable;
-// JSON and Markdown output never change. Defaults to false.
+// JSON, Markdown, and SARIF output never change. Defaults to false.
 func WithColor(enabled bool) Option {
 	return func(o *options) {
 		o.color = enabled

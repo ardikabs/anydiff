@@ -229,13 +229,13 @@ thresholds:
   collapse_count: 5
 anomalies:
   severity_overrides:
-    STANDALONE_NEW_RESOURCE: CRITICAL
+    TF_STANDALONE_NEW_RESOURCE: CRITICAL
 `
 	if err := os.WriteFile(cfgPath, []byte(cfgYAML), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	// Config overrides STANDALONE_NEW_RESOURCE -> CRITICAL, so --fail-on CRITICAL returns exit 2.
+	// Config overrides TF_STANDALONE_NEW_RESOURCE -> CRITICAL, so --fail-on CRITICAL returns exit 2.
 	var stdout, stderr bytes.Buffer
 	code := run(
 		[]string{"tf", "-i", "../../testdata/terraform/fresh_vs_existing_module.json", "-c", cfgPath, "--fail-on", "CRITICAL"},
@@ -458,31 +458,31 @@ func TestExampleRulePacksCompileAndExecute(t *testing.T) {
 		{
 			name:      "terraform-custom-rules-fresh-module",
 			args:      []string{"tf", "-i", "../../testdata/terraform/fresh_vs_existing_module.json", "-c", "../../rules/terraform.yaml", "-f", "markdown"},
-			wantCode:  "HIGH_RISK_FRESH_MODULE_REVIEW",
+			wantCode:  "TF_HIGH_RISK_FRESH_MODULE_REVIEW",
 			wantTitle: "High-Risk Fresh Module Provisioning",
 		},
 		{
 			name:      "terraform-custom-rules-wildcard-iam",
 			args:      []string{"tf", "-i", "../../testdata/terraform/embedded_json_policy.json", "-c", "../../rules/terraform.yaml", "-f", "markdown"},
-			wantCode:  "WILDCARD_IAM_POLICY_CHANGE",
+			wantCode:  "TF_WILDCARD_IAM_POLICY_CHANGE",
 			wantTitle: "Wildcard IAM Policy Escalation",
 		},
 		{
 			name:      "terraform-custom-rules-network-replace",
 			args:      []string{"tf", "-i", "../../testdata/terraform/count_shift_removal.json", "-c", "../../rules/terraform.yaml", "-f", "markdown"},
-			wantCode:  "NETWORK_DESTROY_BEFORE_CREATE",
+			wantCode:  "TF_NETWORK_DESTROY_BEFORE_CREATE",
 			wantTitle: "Network Resource Destroy-Before-Create Replacement",
 		},
 		{
 			name:      "terraform-custom-rules-import-replace",
 			args:      []string{"tf", "-i", "../../testdata/terraform/import_and_forget.json", "-c", "../../rules/terraform.yaml", "-f", "markdown"},
-			wantCode:  "IMPORT_WITH_REPLACEMENT",
+			wantCode:  "TF_IMPORT_WITH_REPLACEMENT",
 			wantTitle: "Imported Resource Scheduled for Replacement",
 		},
 		{
 			name:      "terraform-custom-rules-secret-rotated",
 			args:      []string{"tf", "-i", "../../testdata/terraform/sensitive_redaction.json", "-c", "../../rules/terraform.yaml", "-f", "markdown"},
-			wantCode:  "SENSITIVE_SECRET_ROTATED",
+			wantCode:  "TF_SENSITIVE_SECRET_ROTATED",
 			wantTitle: "Sensitive Credential Value Rotated",
 		},
 		{
@@ -559,5 +559,33 @@ func TestCLITableFormatNoColor(t *testing.T) {
 	}
 	if strings.Contains(stdout.String(), "\x1b") {
 		t.Fatalf("expected no escape bytes, got:\n%q", stdout.String())
+	}
+}
+
+func TestCLISARIFFormat(t *testing.T) {
+	const diff = "diff --git a/Makefile b/Makefile\n" +
+		"index 1111111..2222222 100644\n" +
+		"--- a/Makefile\n" +
+		"+++ b/Makefile\n" +
+		"@@ -1,3 +1,3 @@\n" +
+		" all:\n" +
+		"-\tgo build ./...\n" +
+		"+\tgo build -trimpath ./...\n" +
+		" \n"
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"repo", "-f", "sarif"}, strings.NewReader(diff), &stdout, &stderr)
+	if code != 0 || stderr.Len() != 0 {
+		t.Fatalf("expected exit 0, got code=%d stderr=%q", code, stderr.String())
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal(stdout.Bytes(), &parsed); err != nil {
+		t.Fatalf("stdout is not valid JSON: %v\n%s", err, stdout.String())
+	}
+	if parsed["version"] != "2.1.0" {
+		t.Fatalf("unexpected SARIF version: %v", parsed["version"])
+	}
+	if !strings.Contains(stdout.String(), "REPO_SENSITIVE_FILE_MODIFIED") {
+		t.Fatalf("expected REPO_SENSITIVE_FILE_MODIFIED in SARIF output:\n%s", stdout.String())
 	}
 }

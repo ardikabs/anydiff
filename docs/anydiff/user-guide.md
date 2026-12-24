@@ -85,31 +85,91 @@ Tool terraform 1.9.8 · Format 1.2 · Analyzer 0.1.0
 ╰───────────────────────────────────╯
 
 Anomalies (1) · 1 HIGH
-╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ SEVERITY │ CODE                            │ ADDRESS                            │ TIER    │ SUMMARY                            │
-│ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
-│ HIGH     │ INCOMPLETE_REPETITION_MIGRATION │ module.network.aws_subnet.isolated │ NETWORK │ Repetition mode switched on        │
-│          │                                 │                                    │         │ module.network.aws_subnet.isolated │
-│          │                                 │                                    │         │ without moved blocks (2 delete, 2  │
-│          │                                 │                                    │         │ create).                           │
-╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ SEVERITY │ CODE                               │ ADDRESS                            │ TIER    │ SUMMARY                            │
+│ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ HIGH     │ TF_INCOMPLETE_REPETITION_MIGRATION │ module.network.aws_subnet.isolated │ NETWORK │ Repetition mode switched on        │
+│          │                                    │                                    │         │ module.network.aws_subnet.isolated │
+│          │                                    │                                    │         │ without moved blocks (2 delete, 2  │
+│          │                                    │                                    │         │ create).                           │
+╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
 Anomaly Glossary (1)
-╭─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ CODE                            │ TITLE                │ SOURCE  │ DESCRIPTION                    │ RECOMMENDATION              │
-│ ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
-│ INCOMPLETE_REPETITION_MIGRATION │ Incomplete           │ builtin │ A resource switched between    │ Add moved blocks to migrate │
-│                                 │ Repetition Migration │         │ count and for_each (or         │ existing state instances    │
-│                                 │                      │         │ single-instance) without moved │ across count/for_each       │
-│                                 │                      │         │ blocks, causing Terraform to   │ repetition modes without    │
-│                                 │                      │         │ delete old state instances and │ destruction.                │
-│                                 │                      │         │ create new ones.               │                             │
-╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ CODE                               │ TITLE                │ SOURCE  │ DESCRIPTION                    │ RECOMMENDATION              │
+│ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ TF_INCOMPLETE_REPETITION_MIGRATION │ Incomplete           │ builtin │ A resource switched between    │ Add moved blocks to migrate │
+│                                    │ Repetition Migration │         │ count and for_each (or         │ existing state instances    │
+│                                    │                      │         │ single-instance) without moved │ across count/for_each       │
+│                                    │                      │         │ blocks, causing Terraform to   │ repetition modes without    │
+│                                    │                      │         │ delete old state instances and │ destruction.                │
+│                                    │                      │         │ create new ones.               │                             │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
 Details: re-run with -f markdown or -f json for per-change details and evidence.
 ```
 
-In a terminal, the status badge and the severities are coloured (CRITICAL bold red, HIGH red, MEDIUM yellow, LOW dim). Colour turns on only when `stdout` is a terminal, so piped or redirected output stays plain. Set `NO_COLOR` or pass `--no-color` to turn it off. JSON and Markdown output never contain colour.
+In a terminal, the status badge and the severities are coloured (CRITICAL bold red, HIGH red, MEDIUM yellow, LOW dim). Colour turns on only when `stdout` is a terminal, so piped or redirected output stays plain. Set `NO_COLOR` or pass `--no-color` to turn it off. JSON, Markdown, and SARIF output never contain colour.
+
+### SARIF Output (`-f sarif`)
+
+`-f sarif` writes a [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html) log with one result per anomaly, so findings can be loaded into SARIF viewers and aggregators. Each distinct anomaly code becomes a rule: the rule `id` is the anomaly code, and its description and help text come from the glossary. The result `level` follows the anomaly severity (`CRITICAL` and `HIGH` map to `error`, `MEDIUM` to `warning`, `LOW` to `note`), including any `anomalies.severity_overrides`.
+
+`--max-output-bytes` does not apply to `-f sarif`: findings are never dropped. `--fail-on` and its exit codes work the same as for the other formats. See [SARIF Output](anomaly-codes.md#6-sarif-output) for the full field mapping and location rules.
+
+```bash
+# Repository diff -> SARIF file for a SARIF upload step
+git diff origin/main...HEAD | anydiff repo -f sarif > anydiff.sarif
+
+anydiff tf -i testdata/terraform/repetition_migration.json -f sarif
+```
+
+GitHub code scanning only displays results with a physical file location, so only repo file findings appear there. See [Behavior Notes](anomaly-codes.md#66-behavior-notes) for the details.
+
+Abridged output of the second command (descriptions, `evidence`, `stats`, and some other fields are omitted):
+
+```json
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "anydiff",
+          "rules": [
+            {
+              "id": "TF_INCOMPLETE_REPETITION_MIGRATION",
+              "name": "TfIncompleteRepetitionMigration",
+              "shortDescription": { "text": "Incomplete Repetition Migration" },
+              "defaultConfiguration": { "level": "error" },
+              "deprecatedIds": ["INCOMPLETE_REPETITION_MIGRATION"],
+              "properties": { "tags": ["anydiff", "terraform"], "source": "builtin", "security-severity": "8.0" }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "TF_INCOMPLETE_REPETITION_MIGRATION",
+          "ruleIndex": 0,
+          "level": "error",
+          "message": { "text": "Repetition mode switched on module.network.aws_subnet.isolated without moved blocks (2 delete, 2 create)." },
+          "locations": [
+            {
+              "logicalLocations": [
+                { "fullyQualifiedName": "module.network.aws_subnet.isolated", "kind": "resource" }
+              ]
+            }
+          ],
+          "properties": { "severity": "HIGH", "risk_tier": "NETWORK", "module_managed": true }
+        }
+      ],
+      "properties": { "adapter": "terraform", "tool": "terraform", "tool_version": "1.9.8", "has_changes": true }
+    }
+  ]
+}
+```
 
 ### AI Agent Two-Step Drill-Down Workflow
 
@@ -133,13 +193,13 @@ Instead of feeding megabytes of raw plans or diffs into an LLM context window:
 | :--- | :---: | :--- | :--- |
 | `--input` | `-i` | `-` (stdin) | Input file path (or directory for `anydiff k8s`). |
 | `--base` | `-b` | `""` | *(`anydiff k8s` only)* Base manifest file or directory to diff against `--input`. |
-| `--format` | `-f` | `json` | Output format: `json`, `markdown`, or `table`. See [Table View](#table-view--f-table). |
+| `--format` | `-f` | `json` | Output format: `json`, `markdown`, `table`, or `sarif`. See [Table View](#table-view--f-table) and [SARIF Output](#sarif-output--f-sarif). |
 | `--no-color` | — | `false` | Disable colour in `table` output. Colour is on only when `stdout` is a terminal and `NO_COLOR` is unset or empty. |
 | `--config` | `-c` | `""` | Path to `.anydiff.yaml`. |
 | `--filter` | — | `""` | Clean boundary prefix filter (address, namespace/kind, or file path). |
 | `--collapse-threshold` | — | `5` | Collapse repetitive identical changes at or above this count (`0` disables). |
 | `--max-diff-bytes` | — | `4096` | Max serialized bytes per resource diff before UTF-8 safe truncation (`0` = unlimited). |
-| `--max-output-bytes` | — | `0` | Global output byte cap (`0` = unlimited). Preserves `metadata`, `stats`, `anomalies`, and `anomaly_glossary`. |
+| `--max-output-bytes` | — | `0` | Global output byte cap (`0` = unlimited). Preserves `metadata`, `stats`, `anomalies`, and `anomaly_glossary`. Does not apply to `-f table` or `-f sarif`. |
 | `--verbose-diffs` | — | `false` | Include full before/after values for `STANDARD` updates and formatting-only diffs. |
 | `--fail-on` | — | `""` | Exit with code `2` if any anomaly meets or exceeds `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`. |
 | `--enable-hooks` | — | `false` | Opt-in gate required to execute `type: exec` hooks and rules declared in `.anydiff.yaml`. |
@@ -147,7 +207,7 @@ Instead of feeding megabytes of raw plans or diffs into an LLM context window:
 
 ### Streams & Exit Codes
 
-* **`stdout`:** Exclusively contains the rendered JSON, Markdown, or table digest.
+* **`stdout`:** Exclusively contains the rendered JSON, Markdown, table, or SARIF digest.
 * **`stderr`:** Exclusively contains warnings, hook and rule stderr, and errors.
 * **`0`:** Success (or `--help` / `--version`).
 * **`1`:** Flag, parse, config, runtime, hook, or rule error / `abort`.
@@ -175,7 +235,7 @@ thresholds:
 
 anomalies:
   disabled:
-    - STANDALONE_RESOURCE_CHANGE
+    - TF_STANDALONE_RESOURCE_CHANGE
   severity_overrides:
     K8S_UNPINNED_IMAGE: HIGH
 
@@ -183,7 +243,7 @@ rules:
   - name: unpinned-git-module
     adapter: tf
     when: 'any(data.digest.changes.creations.fresh_modules, {(.source ?? "") startsWith "git::" && !((.source ?? "") contains "?ref=")})'
-    code: UNPINNED_GIT_MODULE
+    code: TF_UNPINNED_GIT_MODULE
     severity: HIGH
     title: "Unpinned Git Module Source"
     description: "Fresh Terraform modules fetched over Git without an immutable ?ref= can silently drift."
@@ -271,7 +331,7 @@ rules:
     adapter: repo
     type: exec
     command: ["python3", "check_env.py"]
-    code: ENV_FILE_COMMITTED
+    code: REPO_ENV_FILE_COMMITTED
     severity: CRITICAL
     title: "Dotenv File Committed"
     description: "Committing .env files frequently leaks credentials into repository history."
@@ -296,7 +356,7 @@ rules:
   - name: guard-bulk-deletion
     adapter: tf
     when: '(data.digest.stats.delete ?? 0) >= 20'
-    code: TEAM_BULK_DELETE
+    code: TF_TEAM_BULK_DELETE
     severity: HIGH
     summary: "Plan deletes 20 or more resources."
 ```
@@ -319,6 +379,7 @@ From Go, set `cfg.DisableBuiltinDetectors = true` (see the [Go SDK Guide](sdk.md
 How policy applies:
 
 * **`anomalies.disabled` and `anomalies.severity_overrides`** apply to rule codes exactly as they apply to built-in codes.
+* The 11 Terraform built-in codes were renamed with a `TF_` prefix. The old unprefixed codes are still accepted in both lists; see [Renamed Terraform Codes](anomaly-codes.md#5-renamed-terraform-codes).
 * Addresses flagged by rules are protected from collapsing, and rule anomalies honour `--filter`, like built-in anomalies.
 
 ### Rules from Go (SDK)
@@ -426,7 +487,7 @@ rules:
   - name: prod-replacement
     adapter: tf
     when: 'meta.prod_touched ?? false'
-    code: TEAM_PROD_REPLACEMENT
+    code: TF_TEAM_PROD_REPLACEMENT
     severity: HIGH
     summary: "This plan replaces resources in the prod module."
     recommendation: "Get sign-off from the prod owners before applying."

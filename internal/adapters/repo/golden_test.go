@@ -36,7 +36,7 @@ func TestGoldenFixturesAndSHA256Determinism(t *testing.T) {
 	for _, fixturePath := range fixtures {
 		base := strings.TrimSuffix(filepath.Base(fixturePath), ".diff")
 		t.Run(base, func(t *testing.T) {
-			runFormats := func() ([]byte, []byte, []byte) {
+			runFormats := func() ([]byte, []byte, []byte, []byte) {
 				diff, err := ParseFile(fixturePath)
 				if err != nil {
 					t.Fatalf("parse %s: %v", fixturePath, err)
@@ -54,11 +54,15 @@ func TestGoldenFixturesAndSHA256Determinism(t *testing.T) {
 				if err != nil {
 					t.Fatalf("render table %s: %v", fixturePath, err)
 				}
-				return jBytes, mBytes, tBytes
+				sBytes, err := render.SARIF(digest)
+				if err != nil {
+					t.Fatalf("render sarif %s: %v", fixturePath, err)
+				}
+				return jBytes, mBytes, tBytes, sBytes
 			}
 
-			j1, m1, t1 := runFormats()
-			j2, m2, t2 := runFormats()
+			j1, m1, t1, s1 := runFormats()
+			j2, m2, t2, s2 := runFormats()
 			if sha256.Sum256(j1) != sha256.Sum256(j2) {
 				t.Fatalf("non-deterministic JSON output for %s", base)
 			}
@@ -68,10 +72,14 @@ func TestGoldenFixturesAndSHA256Determinism(t *testing.T) {
 			if !bytes.Equal(t1, t2) {
 				t.Fatalf("non-deterministic table output for %s", base)
 			}
+			if !bytes.Equal(s1, s2) {
+				t.Fatalf("non-deterministic SARIF output for %s", base)
+			}
 
 			jsonGoldenPath := filepath.Join(goldenDir, base+".golden.json")
 			mdGoldenPath := filepath.Join(goldenDir, base+".golden.md")
 			tableGoldenPath := filepath.Join(goldenDir, base+".golden.table")
+			sarifGoldenPath := filepath.Join(goldenDir, base+".golden.sarif")
 
 			if *updateGolden {
 				if err := os.WriteFile(jsonGoldenPath, j1, 0o644); err != nil {
@@ -82,6 +90,9 @@ func TestGoldenFixturesAndSHA256Determinism(t *testing.T) {
 				}
 				if err := os.WriteFile(tableGoldenPath, t1, 0o644); err != nil {
 					t.Fatalf("write %s: %v", tableGoldenPath, err)
+				}
+				if err := os.WriteFile(sarifGoldenPath, s1, 0o644); err != nil {
+					t.Fatalf("write %s: %v", sarifGoldenPath, err)
 				}
 				return
 			}
@@ -108,6 +119,14 @@ func TestGoldenFixturesAndSHA256Determinism(t *testing.T) {
 			}
 			if !bytes.Equal(t1, wantTable) {
 				t.Fatalf("table golden mismatch for %s\ngot:\n%s\nwant:\n%s", base, string(t1), string(wantTable))
+			}
+
+			wantSARIF, err := os.ReadFile(sarifGoldenPath)
+			if err != nil {
+				t.Fatalf("read %s: %v (run go test -update to generate)", sarifGoldenPath, err)
+			}
+			if !bytes.Equal(s1, wantSARIF) {
+				t.Fatalf("SARIF golden mismatch for %s\ngot:\n%s\nwant:\n%s", base, string(s1), string(wantSARIF))
 			}
 		})
 	}
@@ -167,8 +186,9 @@ func TestFixturesTriggerAllSevenDetectorsAndCollapsing(t *testing.T) {
 	// Verify zero raw secrets in rendered outputs of secret_and_collapsing.diff.
 	j2, _ := render.JSON(dig2)
 	m2, _ := render.Markdown(dig2, Adapter{})
+	s2, _ := render.SARIF(dig2)
 	for _, leak := range []string{"AKIACANARY0123456789", "BEGIN RSA PRIVATE KEY", "CANARYPRIVATEKEYBODY"} {
-		if strings.Contains(string(j2), leak) || strings.Contains(string(m2), leak) {
+		if strings.Contains(string(j2), leak) || strings.Contains(string(m2), leak) || strings.Contains(string(s2), leak) {
 			t.Fatalf("secret %q leaked in fixture output", leak)
 		}
 	}

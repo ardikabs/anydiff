@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "anydiff",
+          "version": "0.1.0",
+          "informationUri": "https://github.com/ardikabs/anydiff",
+          "rules": [
+            {
+              "id": "TF_INCOMPLETE_REPETITION_MIGRATION",
+              "name": "TfIncompleteRepetitionMigration",
+              "shortDescription": {
+                "text": "Incomplete Repetition Migration"
+              },
+              "fullDescription": {
+                "text": "A resource switched between count and for_each (or single-instance) without moved blocks, causing Terraform to delete old state instances and create new ones."
+              },
+              "help": {
+                "text": "Add moved blocks to migrate existing state instances across count/for_each repetition modes without destruction."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "deprecatedIds": [
+                "INCOMPLETE_REPETITION_MIGRATION"
+              ],
+              "properties": {
+                "tags": [
+                  "anydiff",
+                  "terraform"
+                ],
+                "source": "builtin",
+                "security-severity": "8.0"
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "TF_INCOMPLETE_REPETITION_MIGRATION",
+          "ruleIndex": 0,
+          "level": "error",
+          "message": {
+            "text": "Repetition mode switched on module.network.aws_subnet.isolated without moved blocks (2 delete, 2 create)."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "module.network.aws_subnet.isolated",
+                  "kind": "resource"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "severity": "HIGH",
+            "risk_tier": "NETWORK",
+            "module_managed": true,
+            "recommendation": "Add moved blocks to migrate existing state instances across count/for_each repetition modes without destruction.",
+            "evidence": {
+              "create_addresses": [
+                "module.network.aws_subnet.isolated[\"az1\"]",
+                "module.network.aws_subnet.isolated[\"az2\"]"
+              ],
+              "delete_addresses": [
+                "module.network.aws_subnet.isolated[0]",
+                "module.network.aws_subnet.isolated[1]"
+              ]
+            }
+          }
+        }
+      ],
+      "properties": {
+        "adapter": "terraform",
+        "tool": "terraform",
+        "tool_version": "1.9.8",
+        "format_version": "1.2",
+        "has_changes": true,
+        "stats": {
+          "create": 2,
+          "delete": 2,
+          "drift": 0,
+          "forget": 0,
+          "formatting_only_skipped": 0,
+          "import": 0,
+          "moved": 0,
+          "no_op_skipped": 0,
+          "replace": 0,
+          "total_evaluated": 4,
+          "update": 0
+        }
+      }
+    }
+  ]
+}

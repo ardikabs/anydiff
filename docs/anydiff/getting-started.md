@@ -1,6 +1,6 @@
 # Getting Started with `anydiff`
 
-`anydiff` is a single static Go CLI that turns noisy **Terraform/OpenTofu JSON plans**, **Kubernetes YAML manifests**, and **Git repository diffs** into compact, secret-redacted **JSON** (for AI review agents), **Markdown** (for PR comments and CI gates), or a **table** summary (for terminals).
+`anydiff` is a single static Go CLI that turns noisy **Terraform/OpenTofu JSON plans**, **Kubernetes YAML manifests**, and **Git repository diffs** into compact, secret-redacted **JSON** (for AI review agents), **Markdown** (for PR comments and CI gates), a **table** summary (for terminals), or a **SARIF 2.1.0** log (for SARIF viewers and aggregators).
 
 ---
 
@@ -86,6 +86,16 @@ git diff origin/main...HEAD | anydiff repo -f markdown
 bin/anydiff repo -i testdata/repo/version_drift_and_major.diff -f markdown
 ```
 
+### SARIF Output (`-f sarif`)
+
+`-f sarif` writes a SARIF 2.1.0 log with one result per anomaly, for SARIF viewers and aggregators:
+
+```bash
+git diff origin/main...HEAD | anydiff repo -f sarif > anydiff.sarif
+```
+
+See [SARIF Output](anomaly-codes.md#6-sarif-output) for how anomalies map to SARIF rules, levels, and locations, and for which consumers display which results.
+
 ---
 
 ## 3. Understand the Output & Drill Down
@@ -141,7 +151,7 @@ Or create a project `.anydiff.yaml` to tune thresholds, override severities, or 
 ```yaml
 anomalies:
   disabled:
-    - STANDALONE_RESOURCE_CHANGE
+    - TF_STANDALONE_RESOURCE_CHANGE
   severity_overrides:
     K8S_UNPINNED_IMAGE: HIGH
 
@@ -149,7 +159,7 @@ rules:
   - name: guard-bulk-deletion
     adapter: tf
     when: '(data.digest.stats.delete ?? 0) >= 20'
-    code: BULK_DELETION_GUARD
+    code: TF_BULK_DELETION_GUARD
     severity: CRITICAL
     address: plan.stats
     title: "Bulk Resource Deletion Guard"

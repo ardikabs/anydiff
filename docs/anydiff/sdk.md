@@ -54,7 +54,7 @@ func main() {
 | Field | Meaning |
 | :--- | :--- |
 | `Digest` | The structured `*model.Digest` (changes, stats, anomalies, triggered glossary). |
-| `Output` | Rendered JSON, Markdown, or table, after budget trimming and `post_render` hooks. |
+| `Output` | Rendered JSON, Markdown, table, or SARIF, after budget trimming and `post_render` hooks. |
 | `Truncated` | `true` when `max_output_bytes` trimming removed content. |
 | `ExitCode` | `2` when `WithFailOn` is set and breached, otherwise `0`. |
 | `Meta` | The shared hook `meta` map after all stages. |
@@ -87,18 +87,18 @@ res, err := anydiff.Digest(ctx, anydiff.ModeKubernetes,
 
 | Option | Effect |
 | :--- | :--- |
-| `WithFormat(anydiff.FormatJSON \| anydiff.FormatMarkdown \| anydiff.FormatTable)` | Rendered format: json, markdown, or table (default JSON). `FormatTable` is a summary dashboard (header, status, stats, anomalies, glossary); use JSON or Markdown for per-change details. |
-| `WithColor(true)` | Add ANSI colour to `FormatTable` output (default `false`). JSON and Markdown are unaffected. |
+| `WithFormat(anydiff.FormatJSON \| anydiff.FormatMarkdown \| anydiff.FormatTable \| anydiff.FormatSARIF)` | Rendered format: json, markdown, table, or sarif (default JSON). `FormatTable` is a summary dashboard (header, status, stats, anomalies, glossary); use JSON or Markdown for per-change details. `FormatSARIF` is a SARIF 2.1.0 log with one result per anomaly (see [SARIF Output](anomaly-codes.md#6-sarif-output)). |
+| `WithColor(true)` | Add ANSI colour to `FormatTable` output (default `false`). JSON, Markdown, and SARIF are unaffected. |
 | `WithFilter(prefix)` | Keep only resources, namespaces/kinds, or file paths matching `prefix`. Anomalies are filtered the same way. |
 | `WithFailOn(model.Severity)` | Set `Result.ExitCode` to `2` when an anomaly at or above this severity fires. |
-| `WithMaxOutputBytes(n)` | Progressive output trimming budget (`0` disables). Does not apply to `FormatTable`, which is already a short summary. |
+| `WithMaxOutputBytes(n)` | Progressive output trimming budget (`0` disables). Does not apply to `FormatTable`, which is already a short summary, or to `FormatSARIF`, which never drops findings. |
 | `WithMaxDiffBytes(n)` | Per-resource diff truncation (`0` disables). |
 | `WithCollapseThreshold(n)` | Collapse repetitive low-risk entries (`0` disables). |
 | `WithVerboseDiffs(true)` | Keep full before/after values for STANDARD updates and formatting-only diffs. |
 
 `WithCollapseThreshold`, `WithMaxDiffBytes`, and `WithMaxOutputBytes` override the matching config values, like the CLI flags do.
 
-To re-render a digest you already have (for example in a different format), call `anydiff.Render(res.Digest, anydiff.FormatJSON, 0)`. `Render` always returns plain output: a table rendered this way has no colour.
+To re-render a digest you already have (for example in a different format), call `anydiff.Render(res.Digest, anydiff.FormatJSON, 0)`; for a SARIF log, `out, _, err := anydiff.Render(res.Digest, anydiff.FormatSARIF, 0)`. `Render` always returns plain output: a table rendered this way has no colour.
 
 ---
 
@@ -199,7 +199,7 @@ func (bulkDelete) Name() string { return "bulk-delete" }
 
 func (bulkDelete) Descriptors() []model.AnomalyDescriptor {
   return []model.AnomalyDescriptor{{
-    Code:            "TEAM_BULK_DELETE",
+    Code:            "TF_TEAM_BULK_DELETE",
     Title:           "Bulk Delete",
     Description:     "The change deletes many resources at once.",
     DefaultSeverity: model.SeverityHigh,
@@ -211,7 +211,7 @@ func (b bulkDelete) Detect(ctx *detector.DetectContext) ([]model.Anomaly, error)
     return nil, nil
   }
   return []model.Anomaly{{
-    Code:           "TEAM_BULK_DELETE",
+    Code:           "TF_TEAM_BULK_DELETE",
     Severity:       model.SeverityHigh,
     Address:        "plan",
     Summary:        fmt.Sprintf("Plan deletes %d resources.", ctx.Digest.Stats["delete"]),

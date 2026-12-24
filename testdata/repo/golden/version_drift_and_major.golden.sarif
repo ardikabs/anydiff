@@ -1,0 +1,435 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "anydiff",
+          "version": "0.1.0",
+          "informationUri": "https://github.com/ardikabs/anydiff",
+          "rules": [
+            {
+              "id": "REPO_LOCKFILE_ONLY_CHANGE",
+              "name": "RepoLockfileOnlyChange",
+              "shortDescription": {
+                "text": "Lockfile-Only Modification"
+              },
+              "fullDescription": {
+                "text": "A dependency lockfile was modified without a corresponding manifest change in the same diff."
+              },
+              "help": {
+                "text": "Verify why the lockfile changed independently of its manifest and inspect resolved dependency checksums or sources."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "tags": [
+                  "anydiff",
+                  "repo"
+                ],
+                "source": "builtin",
+                "security-severity": "5.5"
+              }
+            },
+            {
+              "id": "REPO_MAJOR_VERSION_BUMP",
+              "name": "RepoMajorVersionBump",
+              "shortDescription": {
+                "text": "Major Version Bump"
+              },
+              "fullDescription": {
+                "text": "A direct dependency, runtime, container base image, or Helm chart underwent a breaking major semantic version upgrade."
+              },
+              "help": {
+                "text": "Review upstream changelogs and breaking-change migration guides before merging."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "anydiff",
+                  "repo"
+                ],
+                "source": "builtin",
+                "security-severity": "8.0"
+              }
+            },
+            {
+              "id": "REPO_SENSITIVE_FILE_MODIFIED",
+              "name": "RepoSensitiveFileModified",
+              "shortDescription": {
+                "text": "Sensitive File Modified"
+              },
+              "fullDescription": {
+                "text": "A security-sensitive repository control file (CI workflow, CODEOWNERS, Dockerfile, Makefile, or anydiff configuration) was added, modified, renamed, or deleted."
+              },
+              "help": {
+                "text": "Require security or codeowner approval to verify CI/CD, build, and policy integrity."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "anydiff",
+                  "repo"
+                ],
+                "source": "builtin",
+                "security-severity": "8.0"
+              }
+            },
+            {
+              "id": "REPO_UNPINNED_DEPENDENCY",
+              "name": "RepoUnpinnedDependency",
+              "shortDescription": {
+                "text": "Unpinned Dependency Reference"
+              },
+              "fullDescription": {
+                "text": "A dependency, container base image, or GitHub Action uses a floating branch, :latest/untagged image, or wildcard version instead of a pinned version or digest."
+              },
+              "help": {
+                "text": "Pin to an immutable release tag, constrained version, or SHA digest for reproducible builds."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "tags": [
+                  "anydiff",
+                  "repo"
+                ],
+                "source": "builtin",
+                "security-severity": "5.5"
+              }
+            },
+            {
+              "id": "REPO_VERSION_DOWNGRADE",
+              "name": "RepoVersionDowngrade",
+              "shortDescription": {
+                "text": "Version Downgrade"
+              },
+              "fullDescription": {
+                "text": "A dependency, runtime, container base image, or Helm chart version was downgraded to an older release."
+              },
+              "help": {
+                "text": "Verify the downgrade is an intentional rollback and does not reintroduce known bugs or CVEs."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "anydiff",
+                  "repo"
+                ],
+                "source": "builtin",
+                "security-severity": "8.0"
+              }
+            },
+            {
+              "id": "REPO_VERSION_DRIFT",
+              "name": "RepoVersionDrift",
+              "shortDescription": {
+                "text": "Cross-File Version Drift"
+              },
+              "fullDescription": {
+                "text": "Conflicting target versions were specified for the same runtime or component across multiple files in the diff."
+              },
+              "help": {
+                "text": "Align component and runtime versions across manifests, Dockerfiles, and CI workflows."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "tags": [
+                  "anydiff",
+                  "repo"
+                ],
+                "source": "builtin",
+                "security-severity": "5.5"
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "REPO_SENSITIVE_FILE_MODIFIED",
+          "ruleIndex": 2,
+          "level": "error",
+          "message": {
+            "text": "Security-sensitive ci file .github/workflows/ci.yml was modified (+2/-2)."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": ".github/workflows/ci.yml",
+                  "uriBaseId": "SRCROOT"
+                }
+              }
+            }
+          ],
+          "properties": {
+            "severity": "HIGH",
+            "risk_tier": "SECURITY",
+            "module_managed": false,
+            "recommendation": "Require security or codeowner approval to verify CI/CD, build, and policy integrity.",
+            "evidence": {
+              "additions": 2,
+              "category": "ci",
+              "deletions": 2,
+              "status": "modified"
+            }
+          }
+        },
+        {
+          "ruleId": "REPO_SENSITIVE_FILE_MODIFIED",
+          "ruleIndex": 2,
+          "level": "error",
+          "message": {
+            "text": "Security-sensitive container file Dockerfile was modified (+2/-2)."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "Dockerfile",
+                  "uriBaseId": "SRCROOT"
+                }
+              }
+            }
+          ],
+          "properties": {
+            "severity": "HIGH",
+            "risk_tier": "SECURITY",
+            "module_managed": false,
+            "recommendation": "Require security or codeowner approval to verify CI/CD, build, and policy integrity.",
+            "evidence": {
+              "additions": 2,
+              "category": "container",
+              "deletions": 2,
+              "status": "modified"
+            }
+          }
+        },
+        {
+          "ruleId": "REPO_MAJOR_VERSION_BUMP",
+          "ruleIndex": 1,
+          "level": "error",
+          "message": {
+            "text": "Major version upgrade for github.com/gin-gonic/gin (go) in go.mod: v1.9.1 -> v2.0.0."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "go.mod",
+                  "uriBaseId": "SRCROOT"
+                }
+              }
+            }
+          ],
+          "properties": {
+            "severity": "HIGH",
+            "risk_tier": "STANDARD",
+            "module_managed": false,
+            "recommendation": "Review upstream changelogs and breaking-change migration guides before merging.",
+            "evidence": {
+              "component": "github.com/gin-gonic/gin",
+              "ecosystem": "go",
+              "from_version": "v1.9.1",
+              "to_version": "v2.0.0"
+            }
+          }
+        },
+        {
+          "ruleId": "REPO_VERSION_DOWNGRADE",
+          "ruleIndex": 4,
+          "level": "error",
+          "message": {
+            "text": "Version downgrade for github.com/stretchr/testify (go) in go.mod: v1.9.0 -> v1.8.4."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "go.mod",
+                  "uriBaseId": "SRCROOT"
+                }
+              }
+            }
+          ],
+          "properties": {
+            "severity": "HIGH",
+            "risk_tier": "STANDARD",
+            "module_managed": false,
+            "recommendation": "Verify the downgrade is an intentional rollback and does not reintroduce known bugs or CVEs.",
+            "evidence": {
+              "component": "github.com/stretchr/testify",
+              "ecosystem": "go",
+              "from_version": "v1.9.0",
+              "to_version": "v1.8.4"
+            }
+          }
+        },
+        {
+          "ruleId": "REPO_UNPINNED_DEPENDENCY",
+          "ruleIndex": 3,
+          "level": "warning",
+          "message": {
+            "text": "Unpinned github-actions reference for actions/checkout in .github/workflows/ci.yml (main)."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": ".github/workflows/ci.yml",
+                  "uriBaseId": "SRCROOT"
+                }
+              }
+            }
+          ],
+          "properties": {
+            "severity": "MEDIUM",
+            "risk_tier": "SECURITY",
+            "module_managed": false,
+            "recommendation": "Pin to an immutable release tag, constrained version, or SHA digest for reproducible builds.",
+            "evidence": {
+              "component": "actions/checkout",
+              "ecosystem": "github-actions",
+              "version": "main"
+            }
+          }
+        },
+        {
+          "ruleId": "REPO_UNPINNED_DEPENDENCY",
+          "ruleIndex": 3,
+          "level": "warning",
+          "message": {
+            "text": "Unpinned docker reference for alpine in Dockerfile (latest)."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "Dockerfile",
+                  "uriBaseId": "SRCROOT"
+                }
+              }
+            }
+          ],
+          "properties": {
+            "severity": "MEDIUM",
+            "risk_tier": "SECURITY",
+            "module_managed": false,
+            "recommendation": "Pin to an immutable release tag, constrained version, or SHA digest for reproducible builds.",
+            "evidence": {
+              "component": "alpine",
+              "ecosystem": "docker",
+              "version": "latest"
+            }
+          }
+        },
+        {
+          "ruleId": "REPO_VERSION_DRIFT",
+          "ruleIndex": 5,
+          "level": "warning",
+          "message": {
+            "text": "Version drift for go across 3 files (.github/workflows/ci.yml=1.23, Dockerfile=1.24, go.mod=1.26)."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "go",
+                  "kind": "object"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "severity": "MEDIUM",
+            "module_managed": false,
+            "recommendation": "Align component and runtime versions across manifests, Dockerfiles, and CI workflows.",
+            "evidence": {
+              "component": "go",
+              "files": [
+                ".github/workflows/ci.yml",
+                "Dockerfile",
+                "go.mod"
+              ],
+              "versions": [
+                {
+                  "ecosystem": "github-actions",
+                  "file": ".github/workflows/ci.yml",
+                  "version": "1.23"
+                },
+                {
+                  "ecosystem": "docker",
+                  "file": "Dockerfile",
+                  "version": "1.24"
+                },
+                {
+                  "ecosystem": "go",
+                  "file": "go.mod",
+                  "version": "1.26"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "ruleId": "REPO_LOCKFILE_ONLY_CHANGE",
+          "ruleIndex": 0,
+          "level": "warning",
+          "message": {
+            "text": "Lockfile package-lock.json (npm) changed (+1/-1) without a corresponding manifest change."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "package-lock.json",
+                  "uriBaseId": "SRCROOT"
+                }
+              }
+            }
+          ],
+          "properties": {
+            "severity": "MEDIUM",
+            "risk_tier": "STANDARD",
+            "module_managed": false,
+            "recommendation": "Verify why the lockfile changed independently of its manifest and inspect resolved dependency checksums or sources.",
+            "evidence": {
+              "additions": 1,
+              "deletions": 1,
+              "ecosystem": "npm"
+            }
+          }
+        }
+      ],
+      "properties": {
+        "adapter": "repo",
+        "tool": "git",
+        "format_version": "unified-diff",
+        "has_changes": true,
+        "stats": {
+          "additions": 9,
+          "deletions": 9,
+          "files_added": 0,
+          "files_changed": 4,
+          "files_deleted": 0,
+          "files_modified": 4,
+          "files_renamed": 0,
+          "lockfiles_changed": 1,
+          "version_changes": 8
+        }
+      }
+    }
+  ]
+}

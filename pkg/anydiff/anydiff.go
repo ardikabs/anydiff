@@ -123,7 +123,7 @@ func Digest(ctx context.Context, mode Mode, opts ...Option) (*Result, error) {
 	}, nil
 }
 
-// Render encodes an existing Digest into deterministic JSON, Markdown, or table output
+// Render encodes an existing Digest into deterministic JSON, Markdown, table, or SARIF output
 // (always without colour), applying optional progressive byte-budget trimming when
 // maxOutputBytes > 0.
 func Render(d *model.Digest, format Format, maxOutputBytes int) ([]byte, bool, error) {

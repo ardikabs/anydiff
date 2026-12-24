@@ -9,7 +9,9 @@ import (
 )
 
 // ApplyAnomalyPolicy removes anomalies listed in cfg.DisabledAnomalies and
-// applies configured severity overrides.
+// applies configured severity overrides. Listed legacy (unprefixed) Terraform
+// codes also match their TF_-prefixed successors, and an override on the new
+// code takes precedence.
 func ApplyAnomalyPolicy(digest *model.Digest, cfg *config.Config) {
 	if digest == nil || len(digest.Anomalies) == 0 || cfg == nil {
 		return
@@ -21,11 +23,16 @@ func ApplyAnomalyPolicy(digest *model.Digest, cfg *config.Config) {
 	filtered := make([]model.Anomaly, 0, len(digest.Anomalies))
 	for _, a := range digest.Anomalies {
 		normCode := strings.ToUpper(strings.TrimSpace(a.Code))
-		if cfg.DisabledAnomalies[normCode] {
+		legacy, hasLegacy := model.LegacyCodeFor(normCode)
+		if cfg.DisabledAnomalies[normCode] || (hasLegacy && cfg.DisabledAnomalies[legacy]) {
 			continue
 		}
 		if sev, ok := cfg.SeverityOverrides[normCode]; ok {
 			a.Severity = sev
+		} else if hasLegacy {
+			if sev, ok := cfg.SeverityOverrides[legacy]; ok {
+				a.Severity = sev
+			}
 		}
 		filtered = append(filtered, a)
 	}

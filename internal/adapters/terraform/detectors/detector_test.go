@@ -161,7 +161,7 @@ func TestIndividualDetectorsInIsolation(t *testing.T) {
 
 		stAnoms, err := (DestructiveStatefulDetector{}).Detect(ctx)
 		if err != nil || len(stAnoms) != 3 {
-			t.Fatalf("expected 3 DESTRUCTIVE_STATEFUL_CHANGE anomalies, got %+v err=%v", stAnoms, err)
+			t.Fatalf("expected 3 TF_DESTRUCTIVE_STATEFUL_CHANGE anomalies, got %+v err=%v", stAnoms, err)
 		}
 		if stAnoms[0].Severity != model.SeverityCritical || stAnoms[1].Severity != model.SeverityHigh || stAnoms[2].Severity != model.SeverityCritical {
 			t.Fatalf("unexpected destructive stateful severities: %+v", stAnoms)
@@ -169,7 +169,7 @@ func TestIndividualDetectorsInIsolation(t *testing.T) {
 
 		unkAnoms, err := (UnknownReplaceTriggerDetector{}).Detect(ctx)
 		if err != nil || len(unkAnoms) != 1 || unkAnoms[0].Address != "aws_db_instance.dbc" {
-			t.Fatalf("expected 1 UNKNOWN_REPLACE_TRIGGER, got %+v err=%v", unkAnoms, err)
+			t.Fatalf("expected 1 TF_UNKNOWN_REPLACE_TRIGGER, got %+v err=%v", unkAnoms, err)
 		}
 	})
 

@@ -2,7 +2,7 @@
 
 **Semantic change & anomaly digester for Terraform/OpenTofu plans, Kubernetes YAML manifests, and Git repository diffs.**
 
-`anydiff` compiles to a single static Go binary with zero runtime dependencies. It strips out noise, redacts secrets up front, surfaces high-signal structural and security anomalies with an inline glossary, and outputs deterministic, token-budgeted **JSON** (for AI review agents), **Markdown** (for PR comments and CI gates), or a **table** summary (for terminals).
+`anydiff` compiles to a single static Go binary with zero runtime dependencies. It strips out noise, redacts secrets up front, surfaces high-signal structural and security anomalies with an inline glossary, and outputs deterministic, token-budgeted **JSON** (for AI review agents), **Markdown** (for PR comments and CI gates), a **table** summary (for terminals), or a **SARIF 2.1.0** log (for SARIF viewers and aggregators).
 
 ---
 
@@ -138,7 +138,10 @@ git worktree remove /tmp/base
 # 3. Repository PR diff
 git diff origin/main...HEAD | anydiff repo -f markdown --fail-on HIGH > repo.md
 
-# 4. AI agent two-step drill-down (bounded overview -> targeted inspection)
+# 4. SARIF log for SARIF viewers and aggregators
+git diff origin/main...HEAD | anydiff repo -f sarif > anydiff.sarif
+
+# 5. AI agent two-step drill-down (bounded overview -> targeted inspection)
 anydiff tf -i plan.json --max-output-bytes 24000
 anydiff tf -i plan.json --filter module.network.aws_subnet --verbose-diffs
 ```
@@ -183,13 +186,13 @@ All flags below are shared across `anydiff tf`, `anydiff k8s`, and `anydiff repo
 | :--- | :--- | :--- |
 | `--input`, `-i` | `-` (stdin) | Input file path (or directory for `anydiff k8s`). |
 | `--base`, `-b` *(k8s only)* | `""` | Base Kubernetes manifest file or directory to diff against `--input`. |
-| `--format`, `-f` | `json` | Output format: `json`, `markdown`, or `table` (a terminal summary; use `markdown` or `json` for per-change details). |
+| `--format`, `-f` | `json` | Output format: `json`, `markdown`, `table`, or `sarif`. `table` is a terminal summary (use `markdown` or `json` for per-change details); `sarif` emits a SARIF 2.1.0 log with one result per anomaly (see [SARIF output](docs/anydiff/anomaly-codes.md#6-sarif-output)). |
 | `--no-color` | `false` | Disable colour in `table` output. Colour is on only when `stdout` is a terminal and `NO_COLOR` is unset or empty. |
 | `--config`, `-c` | `""` | Optional `.anydiff.yaml` configuration or custom rule pack path. |
 | `--filter` | `""` | Clean boundary prefix filter (address, namespace/kind, or file path). |
 | `--collapse-threshold` | `5` | Collapse repetitive identical changes at or above this count (`0` disables). |
 | `--max-diff-bytes` | `4096` | Max serialized bytes per resource diff before UTF-8 safe truncation (`0` = unlimited). |
-| `--max-output-bytes` | `0` | Global output byte cap (`0` = unlimited); always preserves metadata, stats, anomalies, and glossary. |
+| `--max-output-bytes` | `0` | Global output byte cap (`0` = unlimited); always preserves metadata, stats, anomalies, and glossary. Does not apply to `table` or `sarif`. |
 | `--verbose-diffs` | `false` | Include full before/after diffs for `STANDARD` updates and formatting-only diffs. |
 | `--fail-on` | `""` | Exit with code `2` if any anomaly meets or exceeds `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`. |
 | `--enable-hooks` | `false` | Opt-in gate required to execute `type: exec` hooks and rules declared in `.anydiff.yaml`. |
@@ -197,7 +200,7 @@ All flags below are shared across `anydiff tf`, `anydiff k8s`, and `anydiff repo
 
 ### Streams & Exit Codes
 
-- **`stdout`:** Exclusively contains the rendered JSON, Markdown, or table digest.
+- **`stdout`:** Exclusively contains the rendered JSON, Markdown, table, or SARIF digest.
 - **`stderr`:** Exclusively contains warnings, hook and rule stderr, and errors.
 - **`0`:** Success (without `--fail-on`, `anydiff` always exits `0` on valid input even when anomalies are present).
 - **`1`:** Runtime, parsing, flag, config, hook, or rule error / `abort`.

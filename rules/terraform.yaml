@@ -8,7 +8,7 @@ rules:
     adapter: tf
     type: expr
     when: 'any(data.digest.changes.creations.fresh_modules, {(.source ?? "") startsWith "git::" && (!((.source ?? "") contains "?ref=") || (.source ?? "") endsWith "?ref=main" || (.source ?? "") endsWith "?ref=master")})'
-    code: UNPINNED_GIT_MODULE
+    code: TF_UNPINNED_GIT_MODULE
     severity: HIGH
     address: module.unpinned
     risk_tier: SECURITY
@@ -21,7 +21,7 @@ rules:
     adapter: tf
     type: expr
     when: 'any(data.digest.changes.creations.fresh_modules, {(.source ?? "") != "" && !((.source ?? "") startsWith "./") && !((.source ?? "") startsWith "../") && !((.source ?? "") startsWith "git::") && (.version_constraint ?? "") == ""})'
-    code: UNPINNED_REGISTRY_MODULE
+    code: TF_UNPINNED_REGISTRY_MODULE
     severity: MEDIUM
     address: module.unpinned_registry
     risk_tier: STANDARD
@@ -34,7 +34,7 @@ rules:
     adapter: tf
     type: expr
     when: 'any(data.digest.changes.creations.fresh_modules, {"STATEFUL" in (.risk_tiers ?? []) && "SECURITY" in (.risk_tiers ?? [])})'
-    code: HIGH_RISK_FRESH_MODULE_REVIEW
+    code: TF_HIGH_RISK_FRESH_MODULE_REVIEW
     severity: MEDIUM
     address: module.fresh
     risk_tier: STATEFUL
@@ -47,7 +47,7 @@ rules:
     adapter: tf
     type: expr
     when: 'any(data.digest.changes.creations.imports, {"delete" in (.actions ?? [])})'
-    code: IMPORT_WITH_REPLACEMENT
+    code: TF_IMPORT_WITH_REPLACEMENT
     severity: HIGH
     address: plan.imports
     risk_tier: STATEFUL
@@ -60,7 +60,7 @@ rules:
     adapter: tf
     type: expr
     when: 'any(data.digest.changes.destructions.forgets, {(.risk_tier ?? "") == "STATEFUL" || (.risk_tier ?? "") == "SECURITY"})'
-    code: ORPHANED_HIGH_RISK_RESOURCE
+    code: TF_ORPHANED_HIGH_RISK_RESOURCE
     severity: MEDIUM
     address: plan.forgets
     risk_tier: STATEFUL
@@ -73,7 +73,7 @@ rules:
     adapter: tf
     type: expr
     when: 'any(data.digest.changes.destructions.replacements, {(.risk_tier ?? "") == "NETWORK" && (.order ?? "") == "destroy_before_create"})'
-    code: NETWORK_DESTROY_BEFORE_CREATE
+    code: TF_NETWORK_DESTROY_BEFORE_CREATE
     severity: HIGH
     address: plan.network_replacements
     risk_tier: NETWORK
@@ -86,7 +86,7 @@ rules:
     adapter: tf
     type: expr
     when: 'any(data.digest.changes.destructions.replacements, {(.action_reason ?? "") == "replace_because_tainted" || (.action_reason ?? "") == "replace_by_request"})'
-    code: FORCED_RESOURCE_REPLACEMENT
+    code: TF_FORCED_RESOURCE_REPLACEMENT
     severity: MEDIUM
     address: plan.replacements
     risk_tier: STANDARD
@@ -99,7 +99,7 @@ rules:
     adapter: tf
     type: expr
     when: 'any(data.digest.changes.updates, {(.type ?? "") startsWith "aws_security_group" && ("cidr_blocks" in (.changed_keys ?? []) || "ingress" in (.changed_keys ?? [])) && (string(.diff ?? {}) contains "0.0.0.0/0")})'
-    code: PUBLIC_SG_INGRESS
+    code: TF_PUBLIC_SG_INGRESS
     severity: CRITICAL
     address: aws_security_group
     risk_tier: SECURITY
@@ -112,7 +112,7 @@ rules:
     adapter: tf
     type: expr
     when: 'any(data.digest.changes.updates, {(.risk_tier ?? "") == "SECURITY" && ("policy" in (.changed_keys ?? []) || "assume_role_policy" in (.changed_keys ?? []) || "inline_policy" in (.changed_keys ?? [])) && ((string(.diff ?? {}) contains "after:*") || (string(.diff ?? {}) contains "value:*"))})'
-    code: WILDCARD_IAM_POLICY_CHANGE
+    code: TF_WILDCARD_IAM_POLICY_CHANGE
     severity: CRITICAL
     address: plan.iam_policies
     risk_tier: SECURITY
@@ -125,7 +125,7 @@ rules:
     adapter: tf
     type: expr
     when: 'any(data.digest.changes.updates, {(.risk_tier ?? "") == "STATEFUL" && (("publicly_accessible" in (.changed_keys ?? []) && (string((.diff ?? {}).publicly_accessible ?? {}) contains "after:true")) || ("acl" in (.changed_keys ?? []) && (string((.diff ?? {}).acl ?? {}) contains "public-read")) || (("block_public_acls" in (.changed_keys ?? []) || "block_public_policy" in (.changed_keys ?? [])) && (string(.diff ?? {}) contains "after:false")))})'
-    code: PUBLIC_STATEFUL_EXPOSURE
+    code: TF_PUBLIC_STATEFUL_EXPOSURE
     severity: CRITICAL
     address: plan.stateful_exposure
     risk_tier: STATEFUL
@@ -138,7 +138,7 @@ rules:
     adapter: tf
     type: expr
     when: 'any(data.digest.changes.updates, {(.risk_tier ?? "") == "STATEFUL" && ("kms_key_id" in (.changed_keys ?? []) || "encrypted" in (.changed_keys ?? []) || "storage_encrypted" in (.changed_keys ?? []) || "server_side_encryption_configuration" in (.changed_keys ?? []))})'
-    code: STATEFUL_ENCRYPTION_MODIFIED
+    code: TF_STATEFUL_ENCRYPTION_MODIFIED
     severity: HIGH
     address: plan.stateful_encryption
     risk_tier: STATEFUL
@@ -151,7 +151,7 @@ rules:
     adapter: tf
     type: expr
     when: 'any(data.digest.changes.updates, {((.risk_tier ?? "") == "STATEFUL" || (.risk_tier ?? "") == "SECURITY") && (string(.diff ?? {}) contains "value_changed:true")})'
-    code: SENSITIVE_SECRET_ROTATED
+    code: TF_SENSITIVE_SECRET_ROTATED
     severity: MEDIUM
     address: plan.secrets
     risk_tier: SECURITY
@@ -164,7 +164,7 @@ rules:
     adapter: tf
     type: expr
     when: '(data.digest.stats.delete ?? 0) >= 20'
-    code: BULK_DELETION_GUARD
+    code: TF_BULK_DELETION_GUARD
     severity: CRITICAL
     address: plan.stats
     title: "Bulk Resource Deletion Guard"
@@ -176,7 +176,7 @@ rules:
     adapter: tf
     type: expr
     when: '(data.digest.stats.replace ?? 0) >= 10'
-    code: BULK_REPLACEMENT_GUARD
+    code: TF_BULK_REPLACEMENT_GUARD
     severity: HIGH
     address: plan.stats
     title: "Bulk Resource Replacement Guard"

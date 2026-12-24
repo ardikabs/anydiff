@@ -31,7 +31,7 @@ thresholds:
 
 anomalies:
   disabled:
-    - STANDALONE_RESOURCE_CHANGE
+    - TF_STANDALONE_RESOURCE_CHANGE
   severity_overrides:
     K8S_UNPINNED_IMAGE: HIGH
 
@@ -87,8 +87,8 @@ hooks:
 
 | Field | Type | Default | Constraint | CLI Override | Used By |
 | :--- | :--- | :---: | :--- | :--- | :--- |
-| `count_shift_similarity` | `float` | `0.70` | `(0, 1]` | — | `tf` (`COUNT_INDEX_SHIFT` detector) |
-| `unmapped_rename_similarity` | `float` | `0.75` | `(0, 1]` | — | `tf` (`POSSIBLE_MISSING_MOVED_BLOCK` detector) |
+| `count_shift_similarity` | `float` | `0.70` | `(0, 1]` | — | `tf` (`TF_COUNT_INDEX_SHIFT` detector) |
+| `unmapped_rename_similarity` | `float` | `0.75` | `(0, 1]` | — | `tf` (`TF_POSSIBLE_MISSING_MOVED_BLOCK` detector) |
 | `collapse_count` | `int` | `5` | `>= 0` (`0` disables) | `--collapse-threshold` | `tf`, `k8s`, `repo` |
 | `max_diff_bytes` | `int` | `4096` | `>= 0` (`0` = unlimited) | `--max-diff-bytes` | `tf`, `k8s` |
 | `max_output_bytes` | `int` | `0` | `>= 0` (`0` = unlimited) | `--max-output-bytes` | `tf`, `k8s`, `repo` |
@@ -100,6 +100,8 @@ hooks:
 | `anomalies.disabled` | `string[]` | `[]` | Anomaly codes to suppress (case-insensitive, normalized to uppercase). Applies to both built-in detectors and `rules:`. |
 | `anomalies.severity_overrides` | `map[string]Severity` | `{}` | Map of anomaly code to `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`. |
 
+The 11 Terraform built-in codes carry a `TF_` prefix (for example `TF_OUT_OF_BAND_DRIFT`). The legacy unprefixed codes (`OUT_OF_BAND_DRIFT`) are still accepted in both `anomalies.disabled` and `anomalies.severity_overrides`. If a code is set in `severity_overrides` under both its new and legacy names, the new code wins. See [Renamed Terraform Codes](anomaly-codes.md#5-renamed-terraform-codes).
+
 ### 2.4 `identity_fields`
 
 List of attribute names extracted into `key_attributes` (for `tf` and `k8s`) and used for identity-conflict checks in `tf` rename/shift heuristics.
@@ -108,7 +110,7 @@ List of attribute names extracted into `key_attributes` (for `tf` and `k8s`) and
 
 ### 2.5 `standalone_allowlist` (`anydiff tf`)
 
-Exempts root-module resources (`module_address == ""`) from `STANDALONE_NEW_RESOURCE` and `STANDALONE_RESOURCE_CHANGE`.
+Exempts root-module resources (`module_address == ""`) from `TF_STANDALONE_NEW_RESOURCE` and `TF_STANDALONE_RESOURCE_CHANGE`.
 
 | Field | Type | Built-in Defaults | Matching Rule |
 | :--- | :--- | :--- | :--- |
@@ -117,7 +119,7 @@ Exempts root-module resources (`module_address == ""`) from `STANDALONE_NEW_RESO
 
 ### 2.6 `drift` (`anydiff tf`)
 
-Controls out-of-band drift noise filtering for `changes.drift` and `OUT_OF_BAND_DRIFT` so provider-managed attributes and unset-to-zero normalizations do not trigger false-positive drift anomalies.
+Controls out-of-band drift noise filtering for `changes.drift` and `TF_OUT_OF_BAND_DRIFT` so provider-managed attributes and unset-to-zero normalizations do not trigger false-positive drift anomalies.
 
 | Field | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
@@ -188,7 +190,7 @@ rules:
   - name: escalate-privileged-in-prod
     adapter: k8s
     when: 'any(data.anomalies, {.code == "K8S_PRIVILEGED_CONTAINER"}) && any(data.digest.changes?.updated ?? [], {(.namespace ?? "") == "prod"})'
-    code: PROD_PRIVILEGED_CHANGE
+    code: K8S_PROD_PRIVILEGED_CHANGE
     severity: CRITICAL
     summary: "A privileged container change touches the prod namespace."
 ```
@@ -326,7 +328,7 @@ hooks:
    - `type: exec`: return `"meta": { ... }` in `HookResponse` JSON on `stdout`.
 3. **Merging:** Shallow top-level key merge (`meta[k] = v`). Earlier keys persist across all subsequent hooks and stages; later hooks overwrite matching keys. If a hook returns `action: "abort"`, its `meta` is not merged.
 4. **Reading:** Every hook receives a shallow clone in `req.meta` (`meta.<key>` in `type: expr`; `req["meta"]` in `type: exec`).
-5. **Scope (important):** `meta` is **internal to hook coordination** (and returned to Go callers in `pipeline.Result.Meta`). It is **not** automatically printed in CLI JSON, Markdown, or table output. To attach custom metadata to the rendered digest itself, set `data.digest.metadata.extra` from a `type: exec` hook (rendered as `- **Context:** ...` in Markdown).
+5. **Scope (important):** `meta` is **internal to hook coordination** (and returned to Go callers in `pipeline.Result.Meta`). It is **not** automatically printed in CLI JSON, Markdown, table, or SARIF output. To attach custom metadata to the rendered digest itself, set `data.digest.metadata.extra` from a `type: exec` hook (rendered as `- **Context:** ...` in Markdown; SARIF does not emit it).
 
 ---
 
@@ -346,13 +348,13 @@ hooks:
 | :--- | :---: | :--- | :--- |
 | `--input` | `-i` | `"-"` | Input file path (or directory for `k8s`); `"-"` reads `stdin`. |
 | `--base` | `-b` | `""` | *(`k8s` only)* Base manifest file or directory to diff against `--input`. |
-| `--format` | `-f` | `"json"` | Output format: `"json"`, `"markdown"`, or `"table"`. `table` is a terminal summary dashboard (header, status, stats, anomalies, glossary); use `markdown` or `json` for per-change details. |
-| `--no-color` | — | `false` | Disable colour in `table` output. Colour is on only for `-f table` when `stdout` is a terminal (TTY), `NO_COLOR` is unset or empty, and `--no-color` is not passed. JSON and Markdown never contain colour. |
+| `--format` | `-f` | `"json"` | Output format: `"json"`, `"markdown"`, `"table"`, or `"sarif"`. `table` is a terminal summary dashboard (header, status, stats, anomalies, glossary); use `markdown` or `json` for per-change details. `sarif` is a SARIF 2.1.0 log with one result per anomaly (see [SARIF Output](anomaly-codes.md#6-sarif-output)). |
+| `--no-color` | — | `false` | Disable colour in `table` output. Colour is on only for `-f table` when `stdout` is a terminal (TTY), `NO_COLOR` is unset or empty, and `--no-color` is not passed. JSON, Markdown, and SARIF never contain colour. |
 | `--config` | `-c` | `""` | Path to `.anydiff.yaml` (or a rule pack in `rules/`). |
 | `--filter` | — | `""` | Boundary-aware prefix filter (resource address, namespace/kind, or file path). |
 | `--collapse-threshold` | — | `5` | Collapse repetitive identical changes at or above N (`0` disables). Overrides `thresholds.collapse_count`. |
 | `--max-diff-bytes` | — | `4096` | Max serialized bytes per resource diff (`0` = unlimited). Overrides `thresholds.max_diff_bytes`. |
-| `--max-output-bytes` | — | `0` | Global output byte cap (`0` = unlimited). Overrides `thresholds.max_output_bytes`. Does not apply to `-f table`, which is already a short summary. |
+| `--max-output-bytes` | — | `0` | Global output byte cap (`0` = unlimited). Overrides `thresholds.max_output_bytes`. Does not apply to `-f table`, which is already a short summary, or to `-f sarif`, which never drops findings. |
 | `--verbose-diffs` | — | `false` | Include full before/after values for `STANDARD` updates and formatting-only diffs. |
 | `--fail-on` | — | `""` | Exit with code `2` if any anomaly meets or exceeds `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`. |
 | `--enable-hooks` | — | `false` | Required opt-in flag to execute `type: exec` hooks and rules declared in `.anydiff.yaml`. |
