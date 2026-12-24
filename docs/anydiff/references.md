@@ -64,6 +64,8 @@ risk_tiers:
 
 builtin_detectors: true
 
+rules_fail_fast: false
+
 rules: []
 
 hooks:
@@ -152,16 +154,24 @@ Glob patterns (`*` wildcard) classifying resource types/kinds into risk tiers. E
 
 Rules raise anomalies in the `detect` stage. They run after the built-in detectors, in declaration order, and only for the matching adapter. See [Writing Rules](user-guide.md#5-writing-rules-rules) for a walkthrough.
 
+A problem with a rule is printed on `stderr` and, by default, the run continues. The top-level `rules_fail_fast` key (or `--fail-fast`) stops the run instead; see [Rule Problems and Fail-Fast](user-guide.md#rule-problems-and-fail-fast).
+
+| Field | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `rules_fail_fast` | `bool` | `false` | Top-level key. Stop the run (exit `1`) on any problem with a `rules:` entry instead of warning on `stderr`. Overrides every rule's `on_error`, including `ignore`. It is ORed with `--fail-fast` and `anydiff.WithFailFast`, so `true` here cannot be turned off from the CLI or SDK. Does not apply to hooks. |
+
+Each entry under `rules:` has these fields:
+
 | Field | Type | Required | Default | Description |
 | :--- | :--- | :---: | :--- | :--- |
 | `name` | `string` | **Yes** | — | Unique rule name. Used in diagnostics and as glossary `source: "rule:<name>"`. |
 | `adapter` | `string` | No | `""` (all adapters) | `tf` / `terraform`, `k8s` / `kubernetes`, or `repo`. |
 | `type` | `string` | No | `"expr"` | `"expr"` (sandboxed, always runs) or `"exec"` (subprocess, needs `--enable-hooks`). |
-| `when` | `string` | `expr` only | — | Boolean [`expr-lang/expr`](https://expr-lang.org) expression over `{schema_version, stage, context, data, meta}`. Rejected on `exec` rules. |
+| `when` | `string` | `expr` only | — | Boolean [`expr-lang/expr`](https://expr-lang.org) expression over `{schema_version, stage, context, data, meta}`. Rejected on `exec` rules. Field names are checked against the adapter's data shape when the config loads (see [The Field Check](user-guide.md#the-field-check)). |
 | `command` | `string[]` | `exec` only | — | Executable and arguments (no shell). Rejected on `expr` rules. |
 | `timeout` | `duration` | No | `"5s"` | `exec` only. Go duration string, `> 0`. |
 | `env` | `map[string]string` | No | `{}` | `exec` only. Extra environment variables. |
-| `on_error` | `string` | No | `"fail"` | `"fail"` (exit `1`), `"warn"` (log to `stderr`, raise nothing), or `"ignore"`. |
+| `on_error` | `string` | No | `"warn"` | `"warn"` (print the problem on `stderr` and continue), `"ignore"` (stay silent about errors raised while the rule runs; load-time problems such as an unknown field are still printed), or `"fail"` (any problem with this rule stops the run, exit `1`). `--fail-fast` and `rules_fail_fast` override it, including `"ignore"`. Unlike hooks (default `"fail"`), rules default to `"warn"`. |
 | `code` | `string` | `expr` only | — | Anomaly code (normalized to uppercase). For `exec`, the default for anomalies without a code. |
 | `severity` | `string` | `expr` only | — | `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`. For `exec`, the default severity. |
 | `summary` | `string` | `expr` only | — | One-line finding summary. For `exec`, the default summary. |
@@ -217,7 +227,7 @@ Within each stage, `.anydiff.yaml` hooks matching the active adapter execute fir
 | `name` | `string` | No | `<stage>[<index>]` | Identifier used in diagnostics and error messages. |
 | `adapter` | `string` | No | `""` (all adapters) | Restricts the hook to one adapter: `tf` / `terraform`, `k8s` / `kubernetes`, or `repo`. |
 | `type` | `string` | **Yes** | — | `"expr"` (sandboxed in-process expression) or `"exec"` (external subprocess). |
-| `on_error` | `string` | No | `"fail"` | Error policy on runtime, timeout, or response-decode errors: `"fail"` (abort pipeline, exit `1`), `"warn"` (log to `stderr` and continue), or `"ignore"` (silently continue). Does **not** suppress an explicit `action: "abort"`. |
+| `on_error` | `string` | No | `"fail"` | Error policy on runtime, timeout, or response-decode errors: `"fail"` (abort pipeline, exit `1`), `"warn"` (log to `stderr` and continue), or `"ignore"` (silently continue). Does **not** suppress an explicit `action: "abort"`. Rules default to `"warn"` instead, and `--fail-fast` does not apply to hooks. |
 
 ---
 
@@ -358,6 +368,7 @@ hooks:
 | `--verbose-diffs` | — | `false` | Include full before/after values for `STANDARD` updates and formatting-only diffs. |
 | `--fail-on` | — | `""` | Exit with code `2` if any anomaly meets or exceeds `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`. |
 | `--enable-hooks` | — | `false` | Required opt-in flag to execute `type: exec` hooks and rules declared in `.anydiff.yaml`. |
+| `--fail-fast` | — | `false` | Stop the run on any custom rule problem instead of warning on `stderr`. Same as `rules_fail_fast: true`; the flag cannot turn off a `true` in the config. Fail-fast overrides a rule's `on_error`, including `ignore`. Does not apply to hooks. |
 | `--hook` | — | `[]` | Repeatable ad-hoc trusted `exec` hook in `<stage>=<command>` form. |
 
 ### CLI Usage Notes
@@ -370,7 +381,7 @@ hooks:
 | Code | Meaning |
 | :---: | :--- |
 | `0` | Success (including valid input with anomalies when `--fail-on` is unset or not breached). |
-| `1` | CLI flag, config, parse, runtime, hook, or rule error / `action: "abort"`. |
+| `1` | CLI flag, config, parse, runtime, or hook error / `action: "abort"`. Also a rule problem under `--fail-fast`, `rules_fail_fast`, or `on_error: fail`. |
 | `2` | Analysis succeeded (`stdout` populated) and at least one anomaly met or exceeded `--fail-on`. |
 
 ---

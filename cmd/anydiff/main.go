@@ -147,6 +147,10 @@ func sharedFlags(inputUsage string) []cli.Flag {
 			Name:  "enable-hooks",
 			Usage: "Opt-in gate required to execute type: exec hooks and rules declared in .anydiff.yaml",
 		},
+		&cli.BoolFlag{
+			Name:  "fail-fast",
+			Usage: "Stop the run on any custom rule problem instead of warning on stderr",
+		},
 		&cli.StringSliceFlag{
 			Name:  "hook",
 			Usage: "Ad-hoc trusted exec hook in <stage>=<command> form (repeatable)",
@@ -230,6 +234,7 @@ func executeAdapterCommand(
 		anydiff.WithFilter(cmd.String("filter")),
 		anydiff.WithVerboseDiffs(cmd.Bool("verbose-diffs")),
 		anydiff.WithEnableConfigExecHooks(cmd.Bool("enable-hooks")),
+		anydiff.WithFailFast(cmd.Bool("fail-fast")),
 		anydiff.WithHookStderr(stderr),
 	}
 

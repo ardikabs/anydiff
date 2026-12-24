@@ -22,7 +22,7 @@ Review infrastructure, Kubernetes, or repository changes using `anydiff` (`schem
      anydiff k8s --base old.yaml -i new.yaml -f json --max-output-bytes 24000
      git diff origin/main...HEAD | anydiff repo -f json --max-output-bytes 24000
      ```
-     Exit codes: `0` = success (even with anomalies if `--fail-on` is unset), `1` = runtime/parse/hook/rule error (stop and report), `2` = breached `--fail-on`.
+     Exit codes: `0` = success (even with anomalies if `--fail-on` is unset), `1` = runtime/parse/hook error (stop and report), or a rule problem under `--fail-fast` / `rules_fail_fast` / `on_error: fail` (otherwise rule problems are `stderr` warnings and the exit code stays `0`), `2` = breached `--fail-on`.
      If `metadata.truncated == true` and raw input is available, drill down via `anydiff <adapter> ... --filter <prefix> --verbose-diffs` before reading source files; if reviewing a standalone digest file only, note the truncation clearly in the review.
 2. **Gate source inspection on Escalation Triggers.** Only inspect the targeted module, manifest, or file if:
    - Any anomaly in `anomalies[]` has severity `CRITICAL` or `HIGH`.

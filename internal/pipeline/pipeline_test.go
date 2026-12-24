@@ -454,7 +454,7 @@ func TestTriggeredGlossaryWithRules(t *testing.T) {
 			Description: "Raised alongside the exec rule.",
 		},
 	}
-	dets, err := rule.Build(model.AdapterTerraform, rules, true, nil)
+	dets, err := rule.Build(model.AdapterTerraform, rules, rule.BuildOptions{EnableExec: true})
 	if err != nil {
 		t.Fatalf("rule.Build: %v", err)
 	}

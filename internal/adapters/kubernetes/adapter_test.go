@@ -286,7 +286,7 @@ func TestHookMutationsAcrossAllStages(t *testing.T) {
 		Summary:     "Custom policy triggered.",
 		Title:       "Custom K8s Policy",
 		Description: "Raised by a config rule.",
-	}}, false, nil)
+	}}, rule.BuildOptions{})
 	if err != nil {
 		t.Fatalf("rule.Build: %v", err)
 	}

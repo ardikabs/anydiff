@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -596,6 +597,305 @@ func TestWithConfigValidatesCodeBuiltRules(t *testing.T) {
 	)
 	if err == nil || !strings.Contains(err.Error(), "rules[0] (bad)") {
 		t.Fatalf("expected rule validation error, got %v", err)
+	}
+}
+
+func TestBrokenRuleWarnsByDefaultAndRulesFailFastKeyAborts(t *testing.T) {
+	const rules = `
+rules:
+  - name: broken
+    adapter: tf
+    when: "any("
+    code: BROKEN
+    severity: low
+    summary: s
+  - name: fine
+    adapter: tf
+    when: "true"
+    code: fine_rule
+    severity: low
+    summary: s
+`
+	plan := "../../testdata/terraform/import_and_forget.json"
+
+	var stderr bytes.Buffer
+	res, err := anydiff.Digest(context.Background(), anydiff.ModeTerraform,
+		anydiff.WithInputPath(plan),
+		anydiff.WithConfigBytes([]byte(rules)),
+		anydiff.WithHookStderr(&stderr),
+	)
+	if err != nil {
+		t.Fatalf("default mode must not abort on a broken rule: %v", err)
+	}
+	if !strings.Contains(stderr.String(), `anydiff: rule "broken": `) {
+		t.Fatalf("broken rule not reported, stderr=%q", stderr.String())
+	}
+	if !strings.Contains(string(res.Output), "FINE_RULE") {
+		t.Fatalf("other rules must still run, output=%s", res.Output)
+	}
+
+	_, err = anydiff.Digest(context.Background(), anydiff.ModeTerraform,
+		anydiff.WithInputPath(plan),
+		anydiff.WithConfigBytes([]byte("rules_fail_fast: true\n"+rules)),
+		anydiff.WithHookStderr(&stderr),
+	)
+	var pe *model.RuleProblemError
+	if !errors.As(err, &pe) || len(pe.Problems) != 1 || pe.Problems[0].Rule != "broken" {
+		t.Fatalf("rules_fail_fast: true must abort on a broken rule with a *model.RuleProblemError, got %v", err)
+	}
+}
+
+// typoRules holds the three silent-typo rules from the rule-safety design plus
+// one valid rule that must keep firing.
+const typoRules = `
+rules:
+  - name: typo-coalesce
+    adapter: tf
+    when: 'any(data.digest.changes.updatez ?? [], {true})'
+    code: TYPO_COALESCE
+    severity: low
+    summary: s
+  - name: typo-predicate
+    adapter: tf
+    when: 'any(data.digest.changes.updates, {.typ == "aws_s3_bucket"})'
+    code: TYPO_PREDICATE
+    severity: low
+    summary: s
+  - name: typo-bare
+    adapter: tf
+    when: 'any(data.digest.changes.updatez, {true})'
+    code: TYPO_BARE
+    severity: low
+    summary: s
+  - name: always
+    adapter: tf
+    when: "true"
+    code: TF_ALWAYS
+    severity: low
+    summary: s
+`
+
+const driftPlan = "../../testdata/terraform/drift_and_moves.json"
+
+// problemLines renders problems the way the reporter writes them to stderr.
+func problemLines(problems []model.RuleProblem) string {
+	var b strings.Builder
+	for _, p := range problems {
+		fmt.Fprintf(&b, "anydiff: rule %q: %s\n", p.Rule, p.Message)
+	}
+	return b.String()
+}
+
+func TestDigestRuleProblemsDefault(t *testing.T) {
+	var stderr bytes.Buffer
+	res, err := anydiff.Digest(context.Background(), anydiff.ModeTerraform,
+		anydiff.WithInputPath(driftPlan),
+		anydiff.WithConfigBytes([]byte(typoRules)),
+		anydiff.WithHookStderr(&stderr),
+	)
+	if err != nil {
+		t.Fatalf("default mode must not abort on rule problems: %v", err)
+	}
+
+	for _, want := range []string{"TF_ALWAYS", "TF_OUT_OF_BAND_DRIFT"} {
+		if !strings.Contains(string(res.Output), want) {
+			t.Fatalf("output lost %s, output=%s", want, res.Output)
+		}
+	}
+
+	type key struct{ rule, phase string }
+	got := map[key]string{}
+	for _, p := range res.RuleProblems {
+		got[key{p.Rule, p.Phase}] = p.Message
+	}
+	if len(res.RuleProblems) != 4 {
+		t.Fatalf("RuleProblems = %+v, want 4 (3 load, 1 detect)", res.RuleProblems)
+	}
+	if m := got[key{"typo-coalesce", "load"}]; !strings.HasPrefix(m, `unknown field "updatez" in data.digest.changes (known: `) {
+		t.Fatalf("typo-coalesce load = %q", m)
+	}
+	if m := got[key{"typo-predicate", "load"}]; !strings.HasPrefix(m, `unknown field "typ" in data.digest.changes.updates[] (known: `) {
+		t.Fatalf("typo-predicate load = %q", m)
+	}
+	if m := got[key{"typo-bare", "load"}]; !strings.HasPrefix(m, `unknown field "updatez" in data.digest.changes (known: `) {
+		t.Fatalf("typo-bare load = %q", m)
+	}
+	if m, ok := got[key{"typo-bare", "detect"}]; !ok || m == "" {
+		t.Fatalf("typo-bare has no detect problem: %+v", res.RuleProblems)
+	}
+
+	if want := problemLines(res.RuleProblems); stderr.String() != want {
+		t.Fatalf("stderr =\n%s\nwant the same lines as RuleProblems:\n%s", stderr.String(), want)
+	}
+}
+
+func TestDigestRuleProblemsAreRecordedWithoutAStderrWriter(t *testing.T) {
+	res, err := anydiff.Digest(context.Background(), anydiff.ModeTerraform,
+		anydiff.WithInputPath(driftPlan),
+		anydiff.WithConfigBytes([]byte(typoRules)),
+	)
+	if err != nil {
+		t.Fatalf("Digest: %v", err)
+	}
+	if len(res.RuleProblems) != 4 {
+		t.Fatalf("RuleProblems = %+v, want 4", res.RuleProblems)
+	}
+}
+
+func TestDigestWithoutRulesHasNoRuleProblems(t *testing.T) {
+	res, err := anydiff.Digest(context.Background(), anydiff.ModeTerraform, anydiff.WithInputPath(driftPlan))
+	if err != nil {
+		t.Fatalf("Digest: %v", err)
+	}
+	if len(res.RuleProblems) != 0 {
+		t.Fatalf("RuleProblems = %+v, want none", res.RuleProblems)
+	}
+}
+
+func TestDigestRuleProblemsFailFast(t *testing.T) {
+	cases := []struct {
+		name string
+		yaml string
+		opts []anydiff.Option
+	}{
+		{"option", typoRules, []anydiff.Option{anydiff.WithFailFast(true)}},
+		{"config key", "rules_fail_fast: true\n" + typoRules, nil},
+		{"option cannot turn the config key off", "rules_fail_fast: true\n" + typoRules, []anydiff.Option{anydiff.WithFailFast(false)}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var stderr bytes.Buffer
+			opts := append([]anydiff.Option{
+				anydiff.WithInputPath(driftPlan),
+				anydiff.WithConfigBytes([]byte(tc.yaml)),
+				anydiff.WithHookStderr(&stderr),
+			}, tc.opts...)
+
+			res, err := anydiff.Digest(context.Background(), anydiff.ModeTerraform, opts...)
+			if err == nil || res != nil {
+				t.Fatalf("res=%v err=%v, want an error and no result", res, err)
+			}
+
+			var pe *model.RuleProblemError
+			if !errors.As(err, &pe) {
+				t.Fatalf("err = %v (%T), want a *model.RuleProblemError", err, err)
+			}
+			// Every load problem is reported before the run stops.
+			if len(pe.Problems) != 3 {
+				t.Fatalf("error carries %+v, want the 3 load problems", pe.Problems)
+			}
+			found := false
+			for _, p := range pe.Problems {
+				found = found || (p.Phase == "load" && strings.Contains(p.Message, "updatez"))
+			}
+			if !found {
+				t.Fatalf("no problem mentions updatez: %+v", pe.Problems)
+			}
+
+			// Each problem is written exactly once, and the returned error does
+			// not repeat it.
+			if want := problemLines(pe.Problems); stderr.String() != want {
+				t.Fatalf("stderr =\n%s\nwant:\n%s", stderr.String(), want)
+			}
+			if strings.Contains(err.Error(), "updatez") || strings.Contains(err.Error(), "unknown field") {
+				t.Fatalf("error repeats the problem text: %q", err)
+			}
+			// Fail-fast made every problem fatal; the first one is named.
+			if want := `rule "typo-coalesce" stopped the run (fail-fast); 3 rule problems reported`; err.Error() != want {
+				t.Fatalf("error = %q, want %q", err, want)
+			}
+			if pe.Cause != model.RuleProblemCauseFailFast {
+				t.Fatalf("Cause = %q, want %q", pe.Cause, model.RuleProblemCauseFailFast)
+			}
+			for _, p := range pe.Problems {
+				if !p.Fatal {
+					t.Fatalf("problem %+v is not marked fatal under fail-fast", p)
+				}
+			}
+		})
+	}
+}
+
+func TestDigestDetectTimeRuleProblemStopsWithTypedError(t *testing.T) {
+	// meta is free-form, so the field check lets .missing through; at run time it
+	// is nil and any() rejects it.
+	const rules = `
+rules:
+  - name: needs-updates
+    adapter: tf
+    when: 'any(meta.missing, {true})'
+    on_error: fail
+    code: NEEDS_UPDATES
+    severity: low
+    summary: s
+`
+	var stderr bytes.Buffer
+	_, err := anydiff.Digest(context.Background(), anydiff.ModeTerraform,
+		anydiff.WithInputPath("../../testdata/terraform/import_and_forget.json"),
+		anydiff.WithConfigBytes([]byte(rules)),
+		anydiff.WithHookStderr(&stderr),
+	)
+	var pe *model.RuleProblemError
+	if !errors.As(err, &pe) || len(pe.Problems) != 1 || pe.Problems[0].Rule != "needs-updates" || pe.Problems[0].Phase != "detect" {
+		t.Fatalf("err = %v, want a *model.RuleProblemError with one detect problem", err)
+	}
+	if want := problemLines(pe.Problems); stderr.String() != want {
+		t.Fatalf("stderr = %q, want %q (each problem exactly once)", stderr.String(), want)
+	}
+	if strings.Contains(err.Error(), pe.Problems[0].Message) || strings.Count(err.Error(), "needs-updates") > 1 {
+		t.Fatalf("error repeats the problem: %q", err)
+	}
+	if want := `rule "needs-updates" stopped the run (on_error: fail); 1 rule problem reported`; err.Error() != want {
+		t.Fatalf("error = %q, want %q", err, want)
+	}
+}
+
+// A warning-level problem counts toward the total but is not what stopped the
+// run: the stop line names the rule with on_error: fail.
+func TestDigestStopNamesTheOnErrorFailRuleAmongWarnings(t *testing.T) {
+	const rules = `
+rules:
+  - name: warn-one
+    adapter: tf
+    when: 'data.digest.changes.updatez > 1'
+    code: TF_W
+    severity: low
+    summary: w
+  - name: rt-fail
+    adapter: tf
+    on_error: fail
+    when: 'len(meta.nothing) > 0'
+    code: TF_A
+    severity: high
+    summary: a
+`
+	var stderr bytes.Buffer
+	res, err := anydiff.Digest(context.Background(), anydiff.ModeTerraform,
+		anydiff.WithInputPath(driftPlan),
+		anydiff.WithConfigBytes([]byte(rules)),
+		anydiff.WithHookStderr(&stderr),
+	)
+	if err == nil || res != nil {
+		t.Fatalf("res=%v err=%v, want an error and no result", res, err)
+	}
+	if want := `rule "rt-fail" stopped the run (on_error: fail); 3 rule problems reported`; err.Error() != want {
+		t.Fatalf("error = %q, want %q", err, want)
+	}
+	var pe *model.RuleProblemError
+	if !errors.As(err, &pe) || len(pe.Problems) != 3 {
+		t.Fatalf("err = %v, want a *model.RuleProblemError carrying all 3 problems", err)
+	}
+	var fatal []string
+	for _, p := range pe.Problems {
+		if p.Fatal {
+			fatal = append(fatal, p.Rule)
+		}
+	}
+	if len(fatal) != 1 || fatal[0] != "rt-fail" {
+		t.Fatalf("fatal problems = %v, want only rt-fail (%+v)", fatal, pe.Problems)
+	}
+	if want := problemLines(pe.Problems); stderr.String() != want {
+		t.Fatalf("stderr =\n%s\nwant:\n%s", stderr.String(), want)
 	}
 }
 

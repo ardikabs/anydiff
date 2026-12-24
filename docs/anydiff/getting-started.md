@@ -135,8 +135,10 @@ git diff origin/main...HEAD | anydiff repo -f markdown --fail-on HIGH > summary.
 | Exit Code | Meaning |
 | :---: | :--- |
 | `0` | Success (no anomalies breached `--fail-on`, or `--fail-on` not set). |
-| `1` | Flag, config, parse, runtime, hook, or rule error / `abort`. |
+| `1` | Flag, config, parse, runtime, or hook error / `abort`. Also a rule problem under `--fail-fast`, `rules_fail_fast`, or `on_error: fail`. |
 | `2` | Digest written to `stdout` and at least one anomaly breached `--fail-on`. |
+
+A custom rule that breaks (a typo in its `when`, a failing `exec` command) only prints a warning by default, so the gate above can pass without it. In CI, add `--fail-fast` or set `rules_fail_fast: true` in `.anydiff.yaml` so a broken rule fails the job with exit code `1`.
 
 ### Enable a Curated Rule Pack or `.anydiff.yaml`
 

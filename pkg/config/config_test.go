@@ -341,8 +341,8 @@ rules:
 	if r0.Code != "K8S_X" || r0.Adapter != "kubernetes" || r0.Type != "expr" {
 		t.Fatalf("Rules[0] = %+v, want Code=K8S_X Adapter=kubernetes Type=expr", r0)
 	}
-	if r0.Severity != model.SeverityHigh || r0.RiskTier != model.RiskTierNetwork || r0.OnError != "fail" {
-		t.Fatalf("Rules[0] = %+v, want Severity=HIGH RiskTier=NETWORK OnError=fail", r0)
+	if r0.Severity != model.SeverityHigh || r0.RiskTier != model.RiskTierNetwork || r0.OnError != "warn" {
+		t.Fatalf("Rules[0] = %+v, want Severity=HIGH RiskTier=NETWORK OnError=warn", r0)
 	}
 	if !r0.MatchesAdapter("k8s") || r0.MatchesAdapter("terraform") {
 		t.Fatal("Rules[0].MatchesAdapter mismatch")
@@ -359,6 +359,77 @@ rules:
 	}
 	if Default().DisableBuiltinDetectors {
 		t.Fatal("Default().DisableBuiltinDetectors = true, want false")
+	}
+}
+
+func TestRuleOnErrorDefaultsToWarnHooksToFail(t *testing.T) {
+	cfg, err := LoadBytes([]byte(`
+rules:
+  - name: r-default
+    when: 'true'
+    code: X
+    severity: low
+    summary: s
+  - name: r-explicit-fail
+    when: 'true'
+    code: Y
+    severity: low
+    summary: s
+    on_error: fail
+  - name: r-ignore
+    when: 'true'
+    code: Z
+    severity: low
+    summary: s
+    on_error: IGNORE
+hooks:
+  post_classify:
+    - type: expr
+      when: 'true'
+`))
+	if err != nil {
+		t.Fatalf("LoadBytes() error = %v", err)
+	}
+	for i, want := range []string{"warn", "fail", "ignore"} {
+		if got := cfg.Rules[i].OnError; got != want {
+			t.Fatalf("Rules[%d].OnError = %q, want %q", i, got, want)
+		}
+	}
+	if got := cfg.Hooks["post_classify"][0].OnError; got != "fail" {
+		t.Fatalf("hook OnError = %q, want fail (hooks keep their default)", got)
+	}
+}
+
+func TestRulesFailFastKey(t *testing.T) {
+	cfg, err := LoadBytes([]byte("rules_fail_fast: true\n"))
+	if err != nil {
+		t.Fatalf("LoadBytes() error = %v", err)
+	}
+	if !cfg.RulesFailFast {
+		t.Fatal("RulesFailFast = false, want true")
+	}
+	if Default().RulesFailFast {
+		t.Fatal("Default().RulesFailFast = true, want false")
+	}
+	cfg, err = LoadBytes([]byte("rules_fail_fast: false\n"))
+	if err != nil || cfg.RulesFailFast {
+		t.Fatalf("rules_fail_fast: false => RulesFailFast=%v err=%v", cfg.RulesFailFast, err)
+	}
+}
+
+func TestValidateKeepsRulesFailFast(t *testing.T) {
+	cfg := &Config{
+		RulesFailFast: true,
+		Rules:         []RuleConfig{{Name: "a", When: "true", Code: "C", Severity: "HIGH", Summary: "s"}},
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+	if !cfg.RulesFailFast {
+		t.Fatal("Validate dropped RulesFailFast")
+	}
+	if cfg.Rules[0].OnError != "warn" {
+		t.Fatalf("Validate rule OnError = %q, want warn", cfg.Rules[0].OnError)
 	}
 }
 
@@ -610,10 +681,10 @@ func TestValidateNormalizesCodeBuiltRules(t *testing.T) {
 	}
 	a, b := cfg.Rules[0], cfg.Rules[1]
 	if a.Type != "expr" || a.Adapter != "kubernetes" || a.Code != "X_CODE" || a.Severity != model.SeverityHigh ||
-		a.RiskTier != model.RiskTierSecurity || a.OnError != "fail" {
+		a.RiskTier != model.RiskTierSecurity || a.OnError != "warn" {
 		t.Fatalf("rule a not normalized: %+v", a)
 	}
-	if b.Type != "exec" || b.Timeout != 5*time.Second || b.OnError != "fail" {
+	if b.Type != "exec" || b.Timeout != 5*time.Second || b.OnError != "warn" {
 		t.Fatalf("rule b not normalized: %+v", b)
 	}
 	h := cfg.Hooks["pre_render"]

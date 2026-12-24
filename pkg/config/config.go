@@ -32,6 +32,9 @@ type Config struct {
 	// user rules run (YAML: builtin_detectors: false). The zero value keeps them on,
 	// so a hand-built Config behaves like Default().
 	DisableBuiltinDetectors bool
+	// RulesFailFast stops the run on any custom rule problem instead of reporting
+	// it on stderr and continuing (YAML: rules_fail_fast: true).
+	RulesFailFast bool
 }
 
 // RuleConfig defines a single user rule declared under `rules:` in .anydiff.yaml.
@@ -44,7 +47,7 @@ type RuleConfig struct {
 	When    string // expr only
 	Command []string
 	Timeout time.Duration // exec only
-	OnError string        // fail | warn | ignore
+	OnError string        // fail | warn | ignore; empty means warn
 	Env     map[string]string
 
 	Code           string
@@ -279,6 +282,7 @@ type rawConfig struct {
 	Hooks               map[string][]rawHookEntry `yaml:"hooks"`
 	Rules               []rawRuleEntry            `yaml:"rules"`
 	BuiltinDetectors    *bool                     `yaml:"builtin_detectors"`
+	RulesFailFast       bool                      `yaml:"rules_fail_fast"`
 }
 
 type rawRuleEntry struct {
@@ -487,6 +491,7 @@ func LoadBytes(data []byte) (*Config, error) {
 	if raw.BuiltinDetectors != nil {
 		cfg.DisableBuiltinDetectors = !*raw.BuiltinDetectors
 	}
+	cfg.RulesFailFast = raw.RulesFailFast
 
 	if err := parseHooksConfig(raw.Hooks, cfg); err != nil {
 		return nil, err
@@ -598,12 +603,21 @@ func validateHookEntry(stage string, idx int, e rawHookEntry) (HookConfig, error
 	return hc, nil
 }
 
-// parseOnError normalizes an on_error value, defaulting to "fail".
+// parseOnError normalizes a hook's on_error; an unset value means fail.
 func parseOnError(raw string) (string, bool) {
+	return parseOnErrorDefault(raw, "fail")
+}
+
+// parseRuleOnError normalizes a rule's on_error; an unset value means warn.
+func parseRuleOnError(raw string) (string, bool) {
+	return parseOnErrorDefault(raw, "warn")
+}
+
+func parseOnErrorDefault(raw, def string) (string, bool) {
 	onError := strings.ToLower(strings.TrimSpace(raw))
 	switch onError {
 	case "":
-		return "fail", true
+		return def, true
 	case "fail", "warn", "ignore":
 		return onError, true
 	default:
@@ -664,7 +678,7 @@ func validateRuleEntry(idx int, e rawRuleEntry) (RuleConfig, error) {
 	if ruleType != "exec" && ruleType != "expr" {
 		return RuleConfig{}, errorf("invalid type %q (expected expr or exec)", e.Type)
 	}
-	onError, ok := parseOnError(e.OnError)
+	onError, ok := parseRuleOnError(e.OnError)
 	if !ok {
 		return RuleConfig{}, errorf("invalid on_error %q (expected fail, warn, or ignore)", e.OnError)
 	}

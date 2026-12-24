@@ -161,6 +161,7 @@ Parse ─▶ Secret Redaction ─▶ [pre_classify] ─▶ Classify ─▶ [post
 - **Rules (`rules:`)** raise findings in your team's own terms: code, severity, title, summary, and recommendation. They run in the detect stage after the 26 built-in detectors, which are optional: put `builtin_detectors: false` in the `.anydiff.yaml` you pass with `-c` to run only your rules, or list individual codes under `anomalies.disabled` (see [Built-in Detectors and Policy](docs/anydiff/user-guide.md#built-in-detectors-and-policy)). Rules see the uncollapsed digest plus the anomalies raised so far, and go through the same `anomalies.disabled` / `severity_overrides` policy.
   - **`type: expr`** rules are evaluated in-process via [`expr-lang/expr`](https://expr-lang.org) and are safe to run on untrusted PRs without `--enable-hooks`.
   - **`type: exec`** rules run any executable over a JSON `stdin` → `stdout` contract and need `--enable-hooks`.
+  - A rule that does not work is reported on `stderr` and the run continues; a misspelled field in a `when` is caught when the config loads instead of silently never firing. `--fail-fast` (or `rules_fail_fast: true`) stops the run on any rule problem. See [Rule Problems and Fail-Fast](docs/anydiff/user-guide.md#rule-problems-and-fail-fast).
   - Ready-to-use packs live in [`rules/`](rules/):
     - [`rules/terraform.yaml`](rules/terraform.yaml) — unpinned Git modules, forgotten stateful/security resources, `0.0.0.0/0` SG ingress, bulk deletion guard
     - [`rules/kubernetes.yaml`](rules/kubernetes.yaml) — single-replica prod workloads, Secret rotation alerts, CRD mutations, cluster-wide RBAC, large deletion blast radius
@@ -196,6 +197,7 @@ All flags below are shared across `anydiff tf`, `anydiff k8s`, and `anydiff repo
 | `--verbose-diffs` | `false` | Include full before/after diffs for `STANDARD` updates and formatting-only diffs. |
 | `--fail-on` | `""` | Exit with code `2` if any anomaly meets or exceeds `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`. |
 | `--enable-hooks` | `false` | Opt-in gate required to execute `type: exec` hooks and rules declared in `.anydiff.yaml`. |
+| `--fail-fast` | `false` | Stop the run on any custom rule problem instead of warning on `stderr`. |
 | `--hook` | `""` | Repeatable ad-hoc trusted `exec` hook in `<stage>=<command>` form. |
 
 ### Streams & Exit Codes
@@ -203,7 +205,7 @@ All flags below are shared across `anydiff tf`, `anydiff k8s`, and `anydiff repo
 - **`stdout`:** Exclusively contains the rendered JSON, Markdown, table, or SARIF digest.
 - **`stderr`:** Exclusively contains warnings, hook and rule stderr, and errors.
 - **`0`:** Success (without `--fail-on`, `anydiff` always exits `0` on valid input even when anomalies are present).
-- **`1`:** Runtime, parsing, flag, config, hook, or rule error / `abort`.
+- **`1`:** Runtime, parsing, flag, config, or hook error / `abort`. Also a rule problem under `--fail-fast`, `rules_fail_fast`, or `on_error: fail`.
 - **`2`:** Analysis succeeded (`stdout` populated) and at least one anomaly met or exceeded `--fail-on`.
 
 ---

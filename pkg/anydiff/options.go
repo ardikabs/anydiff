@@ -94,6 +94,7 @@ type options struct {
 	failOn       model.Severity
 
 	detectors []detector.Detector
+	failFast  bool
 
 	hookRunner       *hook.Runner
 	inlineHooks      []inlineHook
@@ -167,6 +168,18 @@ func WithBasePath(path string) Option {
 func WithDetector(d detector.Detector) Option {
 	return func(o *options) {
 		o.detectors = append(o.detectors, d)
+	}
+}
+
+// WithFailFast makes any problem with a config rule (`rules:` of type expr or exec)
+// stop the run, whatever the rule's on_error says. Without it a problem is written
+// to the WithHookStderr writer, listed in Result.RuleProblems, and the run goes on;
+// a rule with on_error: fail still stops it. A config with rules_fail_fast: true
+// is fail-fast too, and this option cannot turn that off. Hooks and WithDetector
+// detectors are not affected. See Digest for the error a stopped run returns.
+func WithFailFast(enabled bool) Option {
+	return func(o *options) {
+		o.failFast = enabled
 	}
 }
 

@@ -2,7 +2,9 @@ package detector
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/ardikabs/anydiff/pkg/model"
@@ -98,4 +100,40 @@ func TestRegistryOrderGlossaryAndRunAll(t *testing.T) {
 	if _, err := errReg.RunAll(&DetectContext{}); !errors.Is(err, errBoom) {
 		t.Fatalf("expected wrapped boom error, got %v", err)
 	}
+}
+
+func TestRunAllErrorPrefix(t *testing.T) {
+	t.Run("other errors name the detector", func(t *testing.T) {
+		reg := NewRegistry()
+		reg.Register(&stubDetector{name: "failing", err: errors.New("boom")})
+		_, err := reg.RunAll(&DetectContext{})
+		if err == nil || err.Error() != "detector failing: boom" {
+			t.Fatalf("err = %v, want the detector name in front", err)
+		}
+	})
+
+	t.Run("a rule problem error already names its rule", func(t *testing.T) {
+		stop := &model.RuleProblemError{
+			Problems: []model.RuleProblem{{Rule: "r", Fatal: true}},
+			Cause:    model.RuleProblemCauseOnErrorFail,
+		}
+		reg := NewRegistry()
+		reg.Register(&stubDetector{name: "rule:r", err: stop})
+		_, err := reg.RunAll(&DetectContext{})
+		if err != error(stop) {
+			t.Fatalf("err = %v, want the RuleProblemError itself without a detector prefix", err)
+		}
+	})
+
+	t.Run("a wrapped rule problem error is passed through too", func(t *testing.T) {
+		stop := &model.RuleProblemError{Problems: []model.RuleProblem{{Rule: "r", Fatal: true}}}
+		wrapped := fmt.Errorf("extra: %w", stop)
+		reg := NewRegistry()
+		reg.Register(&stubDetector{name: "rule:r", err: wrapped})
+		_, err := reg.RunAll(&DetectContext{})
+		var got *model.RuleProblemError
+		if !errors.As(err, &got) || got != stop || strings.HasPrefix(err.Error(), "detector ") {
+			t.Fatalf("err = %v, want it unprefixed and reachable with errors.As", err)
+		}
+	})
 }
