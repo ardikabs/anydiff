@@ -3,7 +3,7 @@
 This document is the complete reference for `.anydiff.yaml` configuration fields, built-in defaults, `rules:` definitions, `type: expr` and `type: exec` hook definitions (including `set_meta` and `meta` propagation), and CLI subcommands/flags.
 
 - For the exact JSON `data` schemas passed to hooks and per-adapter `changes` / `stats` fields, see [Hook & Data Schema Reference](hook-data-reference.md).
-- For all 26 built-in anomaly codes, see [Anomaly Codes & Rule Catalog](anomaly-codes.md).
+- For all 26 built-in anomaly codes, see [Anomaly Codes & Rule Catalog](../user-guide/anomaly-codes.md).
 
 ---
 
@@ -102,7 +102,7 @@ hooks:
 | `anomalies.disabled` | `string[]` | `[]` | Anomaly codes to suppress (case-insensitive, normalized to uppercase). Applies to both built-in detectors and `rules:`. |
 | `anomalies.severity_overrides` | `map[string]Severity` | `{}` | Map of anomaly code to `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`. |
 
-The 11 Terraform built-in codes carry a `TF_` prefix (for example `TF_OUT_OF_BAND_DRIFT`). The legacy unprefixed codes (`OUT_OF_BAND_DRIFT`) are still accepted in both `anomalies.disabled` and `anomalies.severity_overrides`. If a code is set in `severity_overrides` under both its new and legacy names, the new code wins. See [Renamed Terraform Codes](anomaly-codes.md#5-renamed-terraform-codes).
+The 11 Terraform built-in codes carry a `TF_` prefix (for example `TF_OUT_OF_BAND_DRIFT`). The legacy unprefixed codes (`OUT_OF_BAND_DRIFT`) are still accepted in both `anomalies.disabled` and `anomalies.severity_overrides`. If a code is set in `severity_overrides` under both its new and legacy names, the new code wins. See [Renamed Terraform Codes](../user-guide/anomaly-codes.md#5-renamed-terraform-codes).
 
 ### 2.4 `identity_fields`
 
@@ -152,9 +152,9 @@ Glob patterns (`*` wildcard) classifying resource types/kinds into risk tiers. E
 
 ### 2.9 Top-Level `rules`
 
-Rules raise anomalies in the `detect` stage. They run after the built-in detectors, in declaration order, and only for the matching adapter. See [Writing Rules](user-guide.md#5-writing-rules-rules) for a walkthrough.
+Rules raise anomalies in the `detect` stage. They run after the built-in detectors, in declaration order, and only for the matching adapter. See [Writing Rules](../user-guide/index.md#5-writing-rules-rules) for a walkthrough.
 
-A problem with a rule is printed on `stderr` and, by default, the run continues. The top-level `rules_fail_fast` key (or `--fail-fast`) stops the run instead; see [Rule Problems and Fail-Fast](user-guide.md#rule-problems-and-fail-fast).
+A problem with a rule is printed on `stderr` and, by default, the run continues. The top-level `rules_fail_fast` key (or `--fail-fast`) stops the run instead; see [Rule Problems and Fail-Fast](../user-guide/index.md#rule-problems-and-fail-fast).
 
 | Field | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
@@ -167,7 +167,7 @@ Each entry under `rules:` has these fields:
 | `name` | `string` | **Yes** | — | Unique rule name. Used in diagnostics and as glossary `source: "rule:<name>"`. |
 | `adapter` | `string` | No | `""` (all adapters) | `tf` / `terraform`, `k8s` / `kubernetes`, or `repo`. |
 | `type` | `string` | No | `"expr"` | `"expr"` (sandboxed, always runs) or `"exec"` (subprocess, needs `--enable-hooks`). |
-| `when` | `string` | `expr` only | — | Boolean [`expr-lang/expr`](https://expr-lang.org) expression over `{schema_version, stage, context, data, meta}`. Rejected on `exec` rules. Field names are checked against the adapter's data shape when the config loads (see [The Field Check](user-guide.md#the-field-check)). |
+| `when` | `string` | `expr` only | — | Boolean [`expr-lang/expr`](https://expr-lang.org) expression over `{schema_version, stage, context, data, meta}`. Rejected on `exec` rules. Field names are checked against the adapter's data shape when the config loads (see [The Field Check](../user-guide/index.md#the-field-check)). |
 | `command` | `string[]` | `exec` only | — | Executable and arguments (no shell). Rejected on `expr` rules. |
 | `timeout` | `duration` | No | `"5s"` | `exec` only. Go duration string, `> 0`. |
 | `env` | `map[string]string` | No | `{}` | `exec` only. Extra environment variables. |
@@ -351,6 +351,8 @@ hooks:
 | `anydiff tf` | `terraform` | `terraform show -json` / `tofu show -json` plan (`stdin` or `-i <file>`) |
 | `anydiff k8s` | `kubernetes` | Plain Kubernetes YAML (`stdin`, file, or directory via `-i`; optional `--base` / `-b` for diff mode) |
 | `anydiff repo` | `git` | Unified `git diff` patch (`stdin` or `-i <file>`) |
+| `anydiff schema <tf\|k8s\|repo> [PATH]` | — | Print the `detect`-stage data schema and field types (no input required; supports `--recursive` / `-r`) |
+| `anydiff inspect <tf\|k8s\|repo> [PATH]` | — | Run through `detect` and print the live `HookRequest` JSON payload (supports `-i`, `-b`, `-c`, `--enable-hooks`, `--fail-fast`, `--hook`, `--verbose-diffs`, `--max-diff-bytes`) |
 
 ### Shared Flags
 
@@ -358,7 +360,7 @@ hooks:
 | :--- | :---: | :--- | :--- |
 | `--input` | `-i` | `"-"` | Input file path (or directory for `k8s`); `"-"` reads `stdin`. |
 | `--base` | `-b` | `""` | *(`k8s` only)* Base manifest file or directory to diff against `--input`. |
-| `--format` | `-f` | `"json"` | Output format: `"json"`, `"markdown"`, `"table"`, or `"sarif"`. `table` is a terminal summary dashboard (header, status, stats, anomalies, glossary); use `markdown` or `json` for per-change details. `sarif` is a SARIF 2.1.0 log with one result per anomaly (see [SARIF Output](anomaly-codes.md#6-sarif-output)). |
+| `--format` | `-f` | `"json"` | Output format: `"json"`, `"markdown"`, `"table"`, or `"sarif"`. `table` is a terminal summary dashboard (header, status, stats, anomalies, glossary); use `markdown` or `json` for per-change details. `sarif` is a SARIF 2.1.0 log with one result per anomaly (see [SARIF Output](../user-guide/anomaly-codes.md#6-sarif-output)). |
 | `--no-color` | — | `false` | Disable colour in `table` output. Colour is on only for `-f table` when `stdout` is a terminal (TTY), `NO_COLOR` is unset or empty, and `--no-color` is not passed. JSON, Markdown, and SARIF never contain colour. |
 | `--config` | `-c` | `""` | Path to `.anydiff.yaml` (or a rule pack in `rules/`). |
 | `--filter` | — | `""` | Boundary-aware prefix filter (resource address, namespace/kind, or file path). |

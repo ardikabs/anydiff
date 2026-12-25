@@ -138,7 +138,7 @@ type Detector interface {
   * `internal/adapters/terraform/detectors` (11 detectors)
   * `internal/adapters/kubernetes/detectors` (8 detectors)
   * `internal/adapters/repo/detectors` (7 detectors)
-* Built-in detectors are optional. Teams carry their own rules on demand (config `rules:` such as `rules/*.yaml`, or Go detectors through the SDK) and can run them alongside the built-ins or on their own. To turn the built-ins off, set `builtin_detectors: false` in `.anydiff.yaml` (or `cfg.DisableBuiltinDetectors = true` from Go); to turn off individual codes, list them under `anomalies.disabled`. See [Built-in Detectors and Policy](user-guide.md#built-in-detectors-and-policy).
+* Built-in detectors are optional. Teams carry their own rules on demand (config `rules:` such as `rules/*.yaml`, or Go detectors through the SDK) and can run them alongside the built-ins or on their own. To turn the built-ins off, set `builtin_detectors: false` in `.anydiff.yaml` (or `cfg.DisableBuiltinDetectors = true` from Go); to turn off individual codes, list them under `anomalies.disabled`. See [Built-in Detectors and Policy](../user-guide/index.md#built-in-detectors-and-policy).
 * `pkg/detector` is public: SDK users implement `Detector` and register it with `anydiff.WithDetector`. `rule.External` wraps each one so it sees a copy of the run state (no `AdapterData`), its anomalies are normalized, its descriptors default to `source: "rule:<Name()>"`, and panics become errors. SDK detectors run after the built-ins and config rules.
 * `internal/rule` wraps each `rules:` entry as a `Detector` named `rule:<name>`. `Descriptors()` returns the rule's glossary entry with `source: "rule:<name>"`; exec rules may add more through `DetectContext.Glossary`. At load, `schema.go` and `fieldcheck.go` check each `expr` rule's `when` against the JSON shape of the adapter's digest and report unknown fields. A `Reporter` shared by a run's rule detectors writes each problem to stderr once, records it for `Result.RuleProblems`, and returns a `*model.RuleProblemError` when fail-fast or `on_error: fail` makes it fatal, and `expr` rules share one cached normalization of the digest instead of repeating the JSON round trip.
 
@@ -190,7 +190,7 @@ type Detector interface {
 
 Hooks cannot change anomalies: `PostClassifyHookStage` and `PreRenderHookStage` snapshot `Digest.Anomalies` and `AnomalyGlossary` before running hooks and restore them afterwards. This covers `digest` patches from exec/expr hooks and in-process Go `HookFunc`s that mutate the live `*model.Digest` they receive. Rules receive the same `HookRequest` with `stage: "detect"` and `data: {digest, anomalies}`.
 
-For complete per-stage mutability rules, the exec rule response, `type: expr` vs. `type: exec` response semantics, and every adapter's exact `pre_classify`, `changes`, and `stats` schemas, see [Hook & Data Schema Reference](hook-data-reference.md).
+For complete per-stage mutability rules, the exec rule response, `type: expr` vs. `type: exec` response semantics, and every adapter's exact `pre_classify`, `changes`, and `stats` schemas, see [Hook & Data Schema Reference](../reference/hook-data-reference.md).
 
 ---
 

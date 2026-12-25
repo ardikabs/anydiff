@@ -197,3 +197,25 @@ install: build ## Install anydiff binary to $(GOBIN).
 clean: clean-coverage ## Clean build, dist, and coverage artifacts.
 	@rm -rf bin/ dist/
 	@echo "$(GREEN)Build artifacts cleaned$(RESET)"
+
+# ============================================================================
+##@ Documentation
+# ============================================================================
+
+DOCS_SITE_DIR := website
+MKDOCS_IMAGE ?= squidfunk/mkdocs-material:9.6.14
+CONTAINER_ENGINE ?= docker
+DOCS_PORT ?= 8000
+
+.PHONY: docs-build
+docs-build: ## Build the MkDocs site inside $(MKDOCS_IMAGE) into website/site/.
+	@$(CONTAINER_ENGINE) run --rm \
+		-v "$(CURDIR)/$(DOCS_SITE_DIR):/docs" \
+		$(MKDOCS_IMAGE) build --strict
+
+.PHONY: docs-serve
+docs-serve: ## Serve the MkDocs site locally inside $(MKDOCS_IMAGE) on port $(DOCS_PORT).
+	@$(CONTAINER_ENGINE) run --rm -it \
+		-p $(DOCS_PORT):8000 \
+		-v "$(CURDIR)/$(DOCS_SITE_DIR):/docs" \
+		$(MKDOCS_IMAGE) serve -a 0.0.0.0:8000

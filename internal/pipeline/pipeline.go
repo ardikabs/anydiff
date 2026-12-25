@@ -62,6 +62,10 @@ type Options struct {
 	HookRunner       *hook.Runner
 	HookMeta         map[string]any
 	HookGlossary     map[string]model.AnomalyDescriptor
+	// StopAfter, when non-empty, halts execution right after the named stage
+	// completes (for example, "detect" stops before finalize, render, and
+	// pre_render/post_render hooks). Unknown stage names return an error.
+	StopAfter string
 }
 
 // Result contains the final artifacts produced by Execute.
@@ -135,12 +139,21 @@ func DefaultPipeline() *Pipeline {
 }
 
 // Execute runs the full 9-stage pipeline (analysis, hooks, budget-aware rendering, and fail-on checks).
+// When opts.StopAfter is set, it runs stages up to and including the named stage and returns.
 func Execute(ctx context.Context, rawInput any, opts Options) (*Result, error) {
 	state, err := newState(rawInput, opts)
 	if err != nil {
 		return nil, err
 	}
-	if err := DefaultPipeline().Run(ctx, state); err != nil {
+	p := DefaultPipeline()
+	if stop := strings.TrimSpace(opts.StopAfter); stop != "" {
+		truncated, err := p.until(stop)
+		if err != nil {
+			return nil, err
+		}
+		p = truncated
+	}
+	if err := p.Run(ctx, state); err != nil {
 		return nil, err
 	}
 	return &Result{
@@ -150,6 +163,19 @@ func Execute(ctx context.Context, rawInput any, opts Options) (*Result, error) {
 		ExitCode:  state.ExitCode,
 		Meta:      state.Meta,
 	}, nil
+}
+
+// until returns a new Pipeline containing stages up to and including the named stage.
+func (p *Pipeline) until(name string) (*Pipeline, error) {
+	if p == nil {
+		return nil, fmt.Errorf("unknown stop-after stage %q", name)
+	}
+	for i, stage := range p.stages {
+		if stage != nil && stage.Name() == name {
+			return New(p.stages[:i+1]...), nil
+		}
+	}
+	return nil, fmt.Errorf("unknown stop-after stage %q", name)
 }
 
 // BuildHookContext constructs the immutable HookContext shared across all hook stages and rules.

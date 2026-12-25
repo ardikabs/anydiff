@@ -2,7 +2,7 @@
 
 This document is the authoritative schema reference for every `data` payload passed to pipeline hooks and `rules:` (`type: expr` and `type: exec`), what each hook stage accepts back in `HookResponse.data`, what exec rules return, and the exact adapter-specific fields inside `data.digest.changes` and `data.digest.stats` for `terraform`, `kubernetes`, and `repo`.
 
-For `.anydiff.yaml` configuration fields (`rules`, `set_meta`, `command`, `timeout`, `env`, `on_error`, `thresholds`, `risk_tiers`), see [Configuration & CLI Reference](references.md).
+For `.anydiff.yaml` configuration fields (`rules`, `set_meta`, `command`, `timeout`, `env`, `on_error`, `thresholds`, `risk_tiers`), see [Configuration & CLI Reference](index.md).
 
 ---
 
@@ -596,18 +596,18 @@ anydiff k8s --base old.yaml -i new.yaml --hook 'post_classify=sh -c "cat > /tmp/
 git diff origin/main...HEAD | anydiff repo --hook 'pre_render=sh -c "cat > /tmp/repo-pre-render.json"' >/dev/null
 ```
 
-To see the `detect` payload a rule receives, add an exec rule that writes `stdin` to a file and prints nothing, then run with `--enable-hooks`:
-
-```yaml
-# dump.yaml
-rules:
-  - name: dump-detect-payload
-    type: exec
-    command: ["sh", "-c", "cat > /tmp/detect.json"]
-```
+To inspect the exact `detect` payload a rule receives without running a hook, use `anydiff inspect`:
 
 ```bash
-anydiff repo -i change.diff -c dump.yaml --enable-hooks >/dev/null
+anydiff inspect repo -i change.diff
+anydiff inspect tf -i plan.json data.digest.changes.updates[0]
+```
+
+To browse all possible fields and types without an input file, use `anydiff schema`:
+
+```bash
+anydiff schema tf data.digest.changes
+anydiff schema repo data.digest.changes --recursive
 ```
 
 ### Writing Safe `type: expr` Rules and Hooks

@@ -81,6 +81,8 @@ func buildApp(stdin io.Reader, stdout, stderr io.Writer) *cli.Command {
 			buildTFCommand(stdin, stdout, stderr),
 			buildK8sCommand(stdin, stdout, stderr),
 			buildRepoCommand(stdin, stdout, stderr),
+			buildSchemaCommand(stdout),
+			buildInspectCommand(stdin, stdout, stderr),
 		},
 	}
 }

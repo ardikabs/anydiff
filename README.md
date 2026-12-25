@@ -30,7 +30,7 @@ Raw `terraform show -json` plans, rendered Helm/Kustomize manifests, and lockfil
 | **`anydiff k8s`** | Plain Kubernetes YAML (file, dir, stdin, or `--base` diff) | **8** | Multi-doc YAML & `List` expansion, `Secret` & inline env redaction, server metadata stripping, immutable field & workload/RBAC checks (no cluster needed) |
 | **`anydiff repo`** | Unified `git diff` (stdin or patch file; no `git` exec) | **7** | Inline secret scrubbing, lockfile summarization, multi-ecosystem version & drift extraction (`go.mod`, `package.json`, `Dockerfile`, `Chart.yaml`, GitHub Actions, `.tf`) |
 
-See [docs/anydiff/anomaly-codes.md](docs/anydiff/anomaly-codes.md) for the complete reference of all 26 built-in codes and why each is flagged.
+See [website/docs/user-guide/anomaly-codes.md](website/docs/user-guide/anomaly-codes.md) for the complete reference of all 26 built-in codes and why each is flagged.
 
 ---
 
@@ -122,7 +122,7 @@ func main() {
 }
 ```
 
-Public packages: `pkg/anydiff` (`Digest`, `Render`, functional `With*` options), `pkg/model`, `pkg/config` (including `config.RuleConfig` for rules built in code), `pkg/detector` (implement `detector.Detector` and register it with `anydiff.WithDetector` to write rules in Go), and `pkg/hook` (for in-process Go `HookFunc`s). The SDK enforces the same contract as the CLI: rules come as `expr`, `exec`, or Go detectors; `WithConfig` validates code-built rules and hooks like `.anydiff.yaml`; and Go hooks cannot change anomalies. See the [Go SDK Guide](docs/anydiff/sdk.md).
+Public packages: `pkg/anydiff` (`Digest`, `Render`, functional `With*` options), `pkg/model`, `pkg/config` (including `config.RuleConfig` for rules built in code), `pkg/detector` (implement `detector.Detector` and register it with `anydiff.WithDetector` to write rules in Go), and `pkg/hook` (for in-process Go `HookFunc`s). The SDK enforces the same contract as the CLI: rules come as `expr`, `exec`, or Go detectors; `WithConfig` validates code-built rules and hooks like `.anydiff.yaml`; and Go hooks cannot change anomalies. See the [Go SDK Guide](website/docs/developers/sdk.md).
 
 ### Everyday & GitOps Usage
 
@@ -162,10 +162,10 @@ Parse ─▶ Secret Redaction ─▶ [pre_classify] ─▶ Classify ─▶ [post
                           ─▶ [pre_render]   ─▶ Render   ─▶ [post_render]
 ```
 
-- **Rules (`rules:`)** raise findings in your team's own terms: code, severity, title, summary, and recommendation. They run in the detect stage after the 26 built-in detectors, which are optional: put `builtin_detectors: false` in the `.anydiff.yaml` you pass with `-c` to run only your rules, or list individual codes under `anomalies.disabled` (see [Built-in Detectors and Policy](docs/anydiff/user-guide.md#built-in-detectors-and-policy)). Rules see the uncollapsed digest plus the anomalies raised so far, and go through the same `anomalies.disabled` / `severity_overrides` policy.
+- **Rules (`rules:`)** raise findings in your team's own terms: code, severity, title, summary, and recommendation. They run in the detect stage after the 26 built-in detectors, which are optional: put `builtin_detectors: false` in the `.anydiff.yaml` you pass with `-c` to run only your rules, or list individual codes under `anomalies.disabled` (see [Built-in Detectors and Policy](website/docs/user-guide/index.md#built-in-detectors-and-policy)). Rules see the uncollapsed digest plus the anomalies raised so far, and go through the same `anomalies.disabled` / `severity_overrides` policy.
   - **`type: expr`** rules are evaluated in-process via [`expr-lang/expr`](https://expr-lang.org) and are safe to run on untrusted PRs without `--enable-hooks`.
   - **`type: exec`** rules run any executable over a JSON `stdin` → `stdout` contract and need `--enable-hooks`.
-  - A rule that does not work is reported on `stderr` and the run continues; a misspelled field in a `when` is caught when the config loads instead of silently never firing. `--fail-fast` (or `rules_fail_fast: true`) stops the run on any rule problem. See [Rule Problems and Fail-Fast](docs/anydiff/user-guide.md#rule-problems-and-fail-fast).
+  - A rule that does not work is reported on `stderr` and the run continues; a misspelled field in a `when` is caught when the config loads instead of silently never firing. `--fail-fast` (or `rules_fail_fast: true`) stops the run on any rule problem. See [Rule Problems and Fail-Fast](website/docs/user-guide/index.md#rule-problems-and-fail-fast).
   - Ready-to-use packs live in [`rules/`](rules/):
     - [`rules/terraform.yaml`](rules/terraform.yaml) — unpinned Git modules, forgotten stateful/security resources, `0.0.0.0/0` SG ingress, bulk deletion guard
     - [`rules/kubernetes.yaml`](rules/kubernetes.yaml) — single-replica prod workloads, Secret rotation alerts, CRD mutations, cluster-wide RBAC, large deletion blast radius
@@ -191,7 +191,7 @@ All flags below are shared across `anydiff tf`, `anydiff k8s`, and `anydiff repo
 | :--- | :--- | :--- |
 | `--input`, `-i` | `-` (stdin) | Input file path (or directory for `anydiff k8s`). |
 | `--base`, `-b` *(k8s only)* | `""` | Base Kubernetes manifest file or directory to diff against `--input`. |
-| `--format`, `-f` | `json` | Output format: `json`, `markdown`, `table`, or `sarif`. `table` is a terminal summary (use `markdown` or `json` for per-change details); `sarif` emits a SARIF 2.1.0 log with one result per anomaly (see [SARIF output](docs/anydiff/anomaly-codes.md#6-sarif-output)). |
+| `--format`, `-f` | `json` | Output format: `json`, `markdown`, `table`, or `sarif`. `table` is a terminal summary (use `markdown` or `json` for per-change details); `sarif` emits a SARIF 2.1.0 log with one result per anomaly (see [SARIF output](website/docs/user-guide/anomaly-codes.md#6-sarif-output)). |
 | `--no-color` | `false` | Disable colour in `table` output. Colour is on only when `stdout` is a terminal and `NO_COLOR` is unset or empty. |
 | `--config`, `-c` | `""` | Optional `.anydiff.yaml` configuration or custom rule pack path. |
 | `--filter` | `""` | Clean boundary prefix filter (address, namespace/kind, or file path). |
@@ -225,11 +225,11 @@ make lint         # golangci-lint (installed locally to bin/)
 
 ## Documentation
 
-- [Getting Started](docs/anydiff/getting-started.md) — 5-minute onboarding: build, run your first `tf`/`k8s`/`repo` digest (including bundled testdata), drill down, and add CI gates.
-- [Go SDK Guide](docs/anydiff/sdk.md) — Using `pkg/anydiff` from Go: inputs, output options, configuration, rules (`expr`, `exec`, and Go detectors via `WithDetector`), in-process hooks, errors, and guarantees.
-- [User Guide](docs/anydiff/user-guide.md) — Subcommand workflows, `.anydiff.yaml`, writing rules, hooks, GitHub Actions & GitLab CI GitOps recipes, and glossary of terms.
-- [Configuration & CLI Reference](docs/anydiff/references.md) — Complete `.anydiff.yaml` schema, built-in defaults, `rules:` fields, `type: expr` (`when`, `set_meta`, `action`) & `type: exec` (`command`, `timeout`, `env`) hook fields, and CLI flags.
-- [Anomaly Codes & Rule Catalog](docs/anydiff/anomaly-codes.md) — Complete reference of all 26 built-in anomaly codes and curated custom rules.
-- [Hook & Data Schema Reference](docs/anydiff/hook-data-reference.md) — Exact JSON schemas for every hook stage (`pre_classify` through `post_render`) and for rules (`detect`), `HookResponse.data` patch semantics, and per-adapter `changes` / `stats` fields.
+- [Getting Started](website/docs/getting-started.md) — 5-minute onboarding: build, run your first `tf`/`k8s`/`repo` digest (including bundled testdata), drill down, and add CI gates.
+- [Go SDK Guide](website/docs/developers/sdk.md) — Using `pkg/anydiff` from Go: inputs, output options, configuration, rules (`expr`, `exec`, and Go detectors via `WithDetector`), in-process hooks, errors, and guarantees.
+- [User Guide](website/docs/user-guide/index.md) — Subcommand workflows, `.anydiff.yaml`, writing rules, hooks, GitHub Actions & GitLab CI GitOps recipes, and glossary of terms.
+- [Configuration & CLI Reference](website/docs/reference/index.md) — Complete `.anydiff.yaml` schema, built-in defaults, `rules:` fields, `type: expr` (`when`, `set_meta`, `action`) & `type: exec` (`command`, `timeout`, `env`) hook fields, and CLI flags.
+- [Anomaly Codes & Rule Catalog](website/docs/user-guide/anomaly-codes.md) — Complete reference of all 26 built-in anomaly codes and curated custom rules.
+- [Hook & Data Schema Reference](website/docs/reference/hook-data-reference.md) — Exact JSON schemas for every hook stage (`pre_classify` through `post_render`) and for rules (`detect`), `HookResponse.data` patch semantics, and per-adapter `changes` / `stats` fields.
 - [Custom Rule Packs](rules/README.md) — Drop-in `.yaml` rule packs for Terraform, Kubernetes, and Git diffs.
-- [Developer Guide](docs/anydiff/developer-guide.md) — Multi-adapter architecture, `internal/pipeline` stages, `Detector` interface, rule detectors, hook JSON schemas, and adding new adapters.
+- [Developer Guide](website/docs/developers/developer-guide.md) — Multi-adapter architecture, `internal/pipeline` stages, `Detector` interface, rule detectors, hook JSON schemas, and adding new adapters.

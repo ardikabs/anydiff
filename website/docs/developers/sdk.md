@@ -88,7 +88,7 @@ res, err := anydiff.Digest(ctx, anydiff.ModeKubernetes,
 
 | Option | Effect |
 | :--- | :--- |
-| `WithFormat(anydiff.FormatJSON \| anydiff.FormatMarkdown \| anydiff.FormatTable \| anydiff.FormatSARIF)` | Rendered format: json, markdown, table, or sarif (default JSON). `FormatTable` is a summary dashboard (header, status, stats, anomalies, glossary); use JSON or Markdown for per-change details. `FormatSARIF` is a SARIF 2.1.0 log with one result per anomaly (see [SARIF Output](anomaly-codes.md#6-sarif-output)). |
+| `WithFormat(anydiff.FormatJSON \| anydiff.FormatMarkdown \| anydiff.FormatTable \| anydiff.FormatSARIF)` | Rendered format: json, markdown, table, or sarif (default JSON). `FormatTable` is a summary dashboard (header, status, stats, anomalies, glossary); use JSON or Markdown for per-change details. `FormatSARIF` is a SARIF 2.1.0 log with one result per anomaly (see [SARIF Output](../user-guide/anomaly-codes.md#6-sarif-output)). |
 | `WithColor(true)` | Add ANSI colour to `FormatTable` output (default `false`). JSON, Markdown, and SARIF are unaffected. |
 | `WithFilter(prefix)` | Keep only resources, namespaces/kinds, or file paths matching `prefix`. Anomalies are filtered the same way. |
 | `WithFailOn(model.Severity)` | Set `Result.ExitCode` to `2` when an anomaly at or above this severity fires. |
@@ -179,7 +179,7 @@ res, err := anydiff.Digest(ctx, anydiff.ModeKubernetes,
 )
 ```
 
-The fields match the YAML `rules:` schema; see [Writing Rules](user-guide.md#5-writing-rules-rules) and the [`rules` reference](references.md#29-top-level-rules). Rules from `WithConfigFile` / `WithConfigBytes` (such as the packs in `rules/*.yaml`) work the same way.
+The fields match the YAML `rules:` schema; see [Writing Rules](../user-guide/index.md#5-writing-rules-rules) and the [`rules` reference](../reference/index.md#29-top-level-rules). Rules from `WithConfigFile` / `WithConfigBytes` (such as the packs in `rules/*.yaml`) work the same way.
 
 ### 6.2 Go Detector Rules
 
@@ -278,6 +278,10 @@ When a problem stops the run, `Digest` returns an error wrapping `*model.RulePro
 
 Hooks and Go detectors are not affected: hooks keep their own `on_error` (default `fail`), and a Go detector's error still aborts the run.
 
+### 6.4 Inspecting the Detect Payload
+
+Use `anydiff.Inspect(ctx, mode, opts...)` to run redaction, classification, built-in detectors, and configured rules and stop immediately after the `detect` stage (before finalize, render, and `pre_render`/`post_render` hooks). It returns `*anydiff.InspectResult` containing the exact `*hook.HookRequest` a final rule receives, plus any non-fatal `RuleProblems`.
+
 ---
 
 ## 7. Hooks
@@ -315,7 +319,7 @@ if errors.As(err, &abort) {
 }
 ```
 
-Payload schemas for every stage are in the [Hook & Data Schema Reference](hook-data-reference.md).
+Payload schemas for every stage are in the [Hook & Data Schema Reference](../reference/hook-data-reference.md).
 
 ---
 
