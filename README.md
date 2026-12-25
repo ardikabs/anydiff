@@ -1,6 +1,10 @@
-# anydiff
+<p align="center">
+  <img src="docs/assets/wordmark.svg" alt="anydiff" height="72" />
+</p>
 
-**Semantic change & anomaly digester for Terraform/OpenTofu plans, Kubernetes YAML manifests, and Git repository diffs.**
+<p align="center">
+  Semantic change &amp; anomaly digester for Terraform/OpenTofu plans, Kubernetes YAML manifests, and Git repository diffs.
+</p>
 
 `anydiff` compiles to a single static Go binary with zero runtime dependencies. It strips out noise, redacts secrets up front, surfaces high-signal structural and security anomalies with an inline glossary, and outputs deterministic, token-budgeted **JSON** (for AI review agents), **Markdown** (for PR comments and CI gates), a **table** summary (for terminals), or a **SARIF 2.1.0** log (for SARIF viewers and aggregators).
 
