@@ -1,0 +1,71 @@
+site_name: anydiff
+site_description: Semantic change & anomaly digester for Terraform/OpenTofu plans, Kubernetes YAML manifests, and Git repository diffs.
+site_url: https://ardikabs.github.io/anydiff/
+docs_dir: docs
+site_dir: site
+repo_url: https://github.com/ardikabs/anydiff
+repo_name: ardikabs/anydiff
+
+theme:
+  name: material
+  logo: assets/icon.svg
+  favicon: assets/icon.svg
+  features:
+    - navigation.sections
+    - navigation.indexes
+    - navigation.tracking
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.tabs.link
+  palette:
+    - scheme: default
+      primary: blue grey
+      accent: green
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - scheme: slate
+      primary: blue grey
+      accent: green
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+plugins:
+  - search
+
+nav:
+  - Home: index.md
+  - Getting Started: getting-started.md
+  - User Guide:
+      - CLI, Rules & Hooks: user-guide/index.md
+      - Anomaly Codes: user-guide/anomaly-codes.md
+      - Curated Rule Packs: user-guide/rules.md
+  - Reference:
+      - Config & CLI Reference: reference/index.md
+      - Hook & Data Schema: reference/hook-data-reference.md
+  - Developers:
+      - Go SDK: developers/sdk.md
+      - Architecture & Contributing: developers/developer-guide.md
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true

@@ -42,7 +42,7 @@ res, err := anydiff.Digest(ctx, anydiff.ModeKubernetes,
 )
 ```
 
-See the [Go SDK Guide](sdk.md) for options, configuration, rules (including Go detectors), and hooks.
+See the [Go SDK Guide](developers/sdk.md) for options, configuration, rules (including Go detectors), and hooks.
 
 ---
 
@@ -94,7 +94,7 @@ bin/anydiff repo -i testdata/repo/version_drift_and_major.diff -f markdown
 git diff origin/main...HEAD | anydiff repo -f sarif > anydiff.sarif
 ```
 
-See [SARIF Output](anomaly-codes.md#6-sarif-output) for how anomalies map to SARIF rules, levels, and locations, and for which consumers display which results.
+See [SARIF Output](user-guide/anomaly-codes.md#6-sarif-output) for how anomalies map to SARIF rules, levels, and locations, and for which consumers display which results.
 
 ---
 
@@ -142,7 +142,7 @@ A custom rule that breaks (a typo in its `when`, a failing `exec` command) only 
 
 ### Enable a Curated Rule Pack or `.anydiff.yaml`
 
-Pass a drop-in rule pack from [`rules/`](../../rules/README.md) with `-c` / `--config` (sandboxed `type: expr` rules run safely without `--enable-hooks`):
+Pass a drop-in rule pack from [`rules/`](user-guide/rules.md) with `-c` / `--config` (sandboxed `type: expr` rules run safely without `--enable-hooks`):
 
 ```bash
 terraform show -json tfplan | anydiff tf -c rules/terraform.yaml -f markdown --fail-on HIGH
@@ -178,9 +178,9 @@ Run with `-c .anydiff.yaml` (`anydiff` never auto-loads config files implicitly)
 
 | Document | Best For |
 | :--- | :--- |
-| **[User Guide](user-guide.md)** | End-to-end workflows, GitOps recipes (Kustomize, Helm, ArgoCD, GitHub Actions, GitLab CI), writing rules, hooks, and term glossary. |
-| **[Configuration & CLI Reference](references.md)** | Complete `.anydiff.yaml` schema, built-in defaults, `rules:` fields, `type: expr` (`set_meta`, `action`) and `type: exec` hook fields, CLI flags, and adapter redaction/filtering/collapsing/budget details. |
-| **[Anomaly Codes & Rule Catalog](anomaly-codes.md)** | All 26 built-in anomaly codes across `tf`, `k8s`, and `repo`, plus the curated rule catalog. |
-| **[Hook & Data Schema Reference](hook-data-reference.md)** | Exact JSON `data` payloads per hook stage (`pre_classify` through `post_render`) and for rules (`detect`), `HookResponse.data` patch rules, and per-adapter `changes` / `stats` schemas. |
-| **[Custom Rule Packs](../../rules/README.md)** | Ready-to-use `rules/terraform.yaml`, `rules/kubernetes.yaml`, and `rules/repo.yaml` packs. |
-| **[Developer Guide](developer-guide.md)** | Package layout, 9-stage pipeline architecture, implementing new adapters/detectors, golden tests, and benchmarks. |
+| **[User Guide](user-guide/index.md)** | End-to-end workflows, GitOps recipes (Kustomize, Helm, ArgoCD, GitHub Actions, GitLab CI), writing rules, hooks, and term glossary. |
+| **[Configuration & CLI Reference](reference/index.md)** | Complete `.anydiff.yaml` schema, built-in defaults, `rules:` fields, `type: expr` (`set_meta`, `action`) and `type: exec` hook fields, CLI flags, and adapter redaction/filtering/collapsing/budget details. |
+| **[Anomaly Codes & Rule Catalog](user-guide/anomaly-codes.md)** | All 26 built-in anomaly codes across `tf`, `k8s`, and `repo`, plus the curated rule catalog. |
+| **[Hook & Data Schema Reference](reference/hook-data-reference.md)** | Exact JSON `data` payloads per hook stage (`pre_classify` through `post_render`) and for rules (`detect`), `HookResponse.data` patch rules, and per-adapter `changes` / `stats` schemas. |
+| **[Custom Rule Packs](user-guide/rules.md)** | Ready-to-use `rules/terraform.yaml`, `rules/kubernetes.yaml`, and `rules/repo.yaml` packs. |
+| **[Developer Guide](developers/developer-guide.md)** | Package layout, 9-stage pipeline architecture, implementing new adapters/detectors, golden tests, and benchmarks. |

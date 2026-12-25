@@ -70,13 +70,13 @@ Every built-in code carries an adapter prefix: `TF_`, `K8S_`, or `REPO_`. The Te
 
 ## 4. Curated Additional Rules (Community / Opt-In Catalog)
 
-All rules below are `type: expr` entries under `rules:`. They run in-process in the `detect` stage after the built-in detectors, need no external runtime or `--enable-hooks`, and each includes `title` + `description` so it elaborates cleanly in `### Anomaly Glossary` (with `source: "rule:<name>"`). See [Writing Rules](user-guide.md#5-writing-rules-rules) to write your own.
+All rules below are `type: expr` entries under `rules:`. They run in-process in the `detect` stage after the built-in detectors, need no external runtime or `--enable-hooks`, and each includes `title` + `description` so it elaborates cleanly in `### Anomaly Glossary` (with `source: "rule:<name>"`). See [Writing Rules](index.md#5-writing-rules-rules) to write your own.
 
-Ready-to-use YAML packs live in [`rules/`](../../rules/) (see [`rules/README.md`](../../rules/README.md)):
+Ready-to-use YAML packs live in [`rules/`](https://github.com/ardikabs/anydiff/tree/main/rules/) (see [`rules/README.md`](rules.md)):
 
-* [`rules/terraform.yaml`](../../rules/terraform.yaml)
-* [`rules/kubernetes.yaml`](../../rules/kubernetes.yaml)
-* [`rules/repo.yaml`](../../rules/repo.yaml)
+* [`rules/terraform.yaml`](https://github.com/ardikabs/anydiff/tree/main/rules/terraform.yaml)
+* [`rules/kubernetes.yaml`](https://github.com/ardikabs/anydiff/tree/main/rules/kubernetes.yaml)
+* [`rules/repo.yaml`](https://github.com/ardikabs/anydiff/tree/main/rules/repo.yaml)
 
 ### 4.1 Additional Terraform Rules (`adapter: tf`)
 
@@ -139,7 +139,7 @@ The 11 Terraform built-in codes gained a `TF_` prefix, matching the `K8S_` and `
 
 * **Config keeps working.** The old codes are still accepted in `anomalies.disabled` and `anomalies.severity_overrides`, in a config file and in a `config.Config` built through the SDK. If `severity_overrides` sets both a code and its old name, the new code wins.
 * **Update anything that matches the old codes in output.** Hook and rule `expr` conditions (for example `.code == "OUT_OF_BAND_DRIFT"`) and external tooling that string-matches codes in JSON, Markdown, table, or SARIF output no longer see the old names.
-* **The rule pack changed too.** The 14 codes in [`rules/terraform.yaml`](../../rules/terraform.yaml) (section 4.1) are now `TF_`-prefixed as well. Those are rule codes, not built-ins, so they have no legacy aliases: rename any `anomalies.disabled` or `severity_overrides` entries that name them.
+* **The rule pack changed too.** The 14 codes in [`rules/terraform.yaml`](https://github.com/ardikabs/anydiff/tree/main/rules/terraform.yaml) (section 4.1) are now `TF_`-prefixed as well. Those are rule codes, not built-ins, so they have no legacy aliases: rename any `anomalies.disabled` or `severity_overrides` entries that name them.
 * **SARIF consumers can map the rename.** The SARIF rule for each renamed built-in lists its old code in `deprecatedIds`.
 
 ---
@@ -208,6 +208,6 @@ Each result has at most one location, chosen from the anomaly's `address`.
 
 ## 7. Naming Custom Rule Codes
 
-Because the anomaly code is the SARIF rule `id`, codes need to be unique across adapters in one SARIF stream. Start custom `rules:` codes with the adapter prefix: `TF_` for `adapter: tf`, `K8S_` for `adapter: k8s`, and `REPO_` for `adapter: repo` (for example `TF_BULK_DELETION_GUARD`, not `BULK_DELETION_GUARD`). Built-in codes and the packs in [`rules/`](../../rules/README.md) always use these prefixes.
+Because the anomaly code is the SARIF rule `id`, codes need to be unique across adapters in one SARIF stream. Start custom `rules:` codes with the adapter prefix: `TF_` for `adapter: tf`, `K8S_` for `adapter: k8s`, and `REPO_` for `adapter: repo` (for example `TF_BULK_DELETION_GUARD`, not `BULK_DELETION_GUARD`). Built-in codes and the packs in [`rules/`](rules.md) always use these prefixes.
 
 This is a recommendation only; `anydiff` does not enforce it. Avoid reusing a built-in code for a different meaning.

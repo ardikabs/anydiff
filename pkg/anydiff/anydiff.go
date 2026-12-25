@@ -149,6 +149,109 @@ func Digest(ctx context.Context, mode Mode, opts ...Option) (*Result, error) {
 	}, nil
 }
 
+// InspectResult contains the exact HookRequest a rule placed last in the detect
+// stage receives, plus any non-fatal config rule problems encountered along the way.
+type InspectResult struct {
+	Request      *hook.HookRequest
+	RuleProblems []model.RuleProblem
+}
+
+// Inspect parses the configured input for mode, runs redaction, pre_classify/post_classify
+// hooks, classification, built-in detectors, and any configured rules, and stops immediately
+// after the detect stage. Finalize, render, and pre_render/post_render hooks do not run.
+//
+// The returned Request is captured via a final detector registered after built-ins, config
+// rules, and SDK detectors, so it reflects the exact envelope a rule receives (including
+// prior findings in data.anomalies).
+func Inspect(ctx context.Context, mode Mode, opts ...Option) (*InspectResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	var o options
+	for _, fn := range opts {
+		if fn != nil {
+			fn(&o)
+		}
+	}
+
+	adapterName, adapter, err := resolveMode(mode)
+	if err != nil {
+		return nil, err
+	}
+
+	if o.base.kind != inputNone && adapterName != model.AdapterKubernetes {
+		return nil, fmt.Errorf("base input is only supported for kubernetes mode (got %q)", mode)
+	}
+
+	cfg, err := resolveConfig(&o)
+	if err != nil {
+		return nil, err
+	}
+
+	runner, err := resolveHookRunner(adapterName, cfg, &o)
+	if err != nil {
+		return nil, err
+	}
+
+	reporter := rule.NewReporter(o.hookStderr, o.failFast || cfg.RulesFailFast)
+	rules, err := rule.Build(adapterName, cfg.Rules, rule.BuildOptions{
+		EnableExec: o.enableConfigExec,
+		Reporter:   reporter,
+	})
+	if err != nil {
+		return nil, err
+	}
+	sdkRules, err := resolveDetectors(cfg, o.detectors)
+	if err != nil {
+		return nil, err
+	}
+	rules = append(rules, sdkRules...)
+
+	capture := &inspectCaptureDetector{}
+	rules = append(rules, capture)
+
+	rawInput, err := parseAdapterInput(adapterName, o.input, o.base)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := pipeline.Execute(ctx, rawInput, pipeline.Options{
+		Adapter:          adapter,
+		Config:           cfg,
+		VerboseDiffs:     o.verboseDiffs,
+		Filter:           o.filter,
+		Format:           string(FormatJSON),
+		MaxOutputBytes:   cfg.MaxOutputBytes,
+		DetectorRegistry: rule.NewRegistry(adapter.DefaultDetectors(), !cfg.DisableBuiltinDetectors, rules),
+		HookRunner:       runner,
+		HookMeta:         o.hookMeta,
+		StopAfter:        "detect",
+	}); err != nil {
+		return nil, err
+	}
+
+	return &InspectResult{
+		Request:      capture.req,
+		RuleProblems: reporter.Problems(),
+	}, nil
+}
+
+// inspectCaptureDetector records the HookRequest envelope built at the end of detect
+// and raises no anomalies.
+type inspectCaptureDetector struct {
+	req *hook.HookRequest
+}
+
+func (d *inspectCaptureDetector) Name() string { return "internal:inspect-capture" }
+
+func (d *inspectCaptureDetector) Descriptors() []model.AnomalyDescriptor { return nil }
+
+func (d *inspectCaptureDetector) Detect(ctx *detector.DetectContext) ([]model.Anomaly, error) {
+	d.req = rule.NewDetectRequest(ctx)
+	return nil, nil
+}
+
 // Render encodes an existing Digest into deterministic JSON, Markdown, table, or SARIF output
 // (always without colour), applying optional progressive byte-budget trimming when
 // maxOutputBytes > 0.

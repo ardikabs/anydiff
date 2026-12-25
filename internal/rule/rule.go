@@ -123,7 +123,7 @@ func loadExpr(adapter string, rc config.RuleConfig) (program *vm.Program, warnin
 		return nil, nil, err
 	}
 	for _, issue := range issues {
-		msg, otherAdapter := fieldIssueMessage(rc, issue)
+		msg, otherAdapter := fieldIssueMessage(adapter, rc, issue)
 		warnings = append(warnings, fieldWarning{message: msg, otherAdapter: otherAdapter})
 	}
 	return program, warnings, nil
@@ -139,14 +139,20 @@ var adapterAlias = map[string]string{
 // fieldIssueMessage renders issue for rc. A rule without adapter: runs on every
 // adapter, so when the unknown field exists on another adapter the message says
 // which one the rule was probably written for, and otherAdapter is true.
-func fieldIssueMessage(rc config.RuleConfig, issue FieldIssue) (msg string, otherAdapter bool) {
+func fieldIssueMessage(adapter string, rc config.RuleConfig, issue FieldIssue) (msg string, otherAdapter bool) {
 	msg = issue.Message()
-	if rc.Adapter != "" {
-		return msg, false
+	if rc.Adapter == "" {
+		if having := adaptersHavingPath(issue); len(having) > 0 {
+			msg += fmt.Sprintf(" (rule has no adapter:; set adapter: %s if it targets one adapter only)", adapterAlias[having[0]])
+			return msg, true
+		}
 	}
-	if having := adaptersHavingPath(issue); len(having) > 0 {
-		msg += fmt.Sprintf(" (rule has no adapter:; set adapter: %s if it targets one adapter only)", adapterAlias[having[0]])
-		return msg, true
+	if alias := adapterAlias[adapter]; alias != "" {
+		if issue.Path == "" || issue.Path == "env" {
+			msg += fmt.Sprintf("; see: anydiff schema %s", alias)
+		} else {
+			msg += fmt.Sprintf("; see: anydiff schema %s %s", alias, issue.Path)
+		}
 	}
 	return msg, false
 }
@@ -226,6 +232,12 @@ func (d *ruleDetector) run(ctx *detector.DetectContext) (found []model.Anomaly, 
 		return d.detectExpr(ctx)
 	}
 	return d.detectExec(ctx, newRequest(ctx, map[string]any{"digest": ctx.Digest}))
+}
+
+// NewDetectRequest builds the exact HookRequest envelope a rule receives in the
+// detect stage. Callers use it to capture the live payload for `anydiff inspect`.
+func NewDetectRequest(ctx *detector.DetectContext) *hook.HookRequest {
+	return newRequest(ctx, map[string]any{"digest": ctx.Digest})
 }
 
 // newRequest builds the hook envelope a rule sees. data gains the findings

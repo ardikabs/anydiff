@@ -2,7 +2,7 @@
 
 `anydiff` turns verbose **Terraform/OpenTofu JSON plans**, **Kubernetes YAML manifests**, and **Git repository diffs** into compact, deterministic, secret-redacted semantic digests for AI review agents, pull request summaries, and CI/CD gates.
 
-New to `anydiff`? Start with [Getting Started](getting-started.md). For the complete list of all **26 built-in anomaly codes** and curated opt-in rule packs, see the dedicated [Anomaly Codes & Rule Catalog](anomaly-codes.md).
+New to `anydiff`? Start with [Getting Started](../getting-started.md). For the complete list of all **26 built-in anomaly codes** and curated opt-in rule packs, see the dedicated [Anomaly Codes & Rule Catalog](anomaly-codes.md).
 
 ---
 
@@ -218,7 +218,7 @@ Instead of feeding megabytes of raw plans or diffs into an LLM context window:
 
 ## 4. Configuration (`.anydiff.yaml`)
 
-For the complete `.anydiff.yaml` schema, built-in default lists, `rules:` fields, and all `type: expr` / `type: exec` hook fields (including `set_meta`, `action`, `on_error`, `timeout`, and `env`), see [Configuration & CLI Reference](references.md).
+For the complete `.anydiff.yaml` schema, built-in default lists, `rules:` fields, and all `type: expr` / `type: exec` hook fields (including `set_meta`, `action`, `on_error`, `timeout`, and `env`), see [Configuration & CLI Reference](../reference/index.md).
 
 By default (`replace_defaults: false`), list fields (`identity_fields`, `standalone_allowlist`, `risk_tiers`) **extend** built-in defaults and deduplicate cleanly. Set `replace_defaults: true` to replace specified lists outright.
 
@@ -292,7 +292,7 @@ Parse ─▶ Secret Redaction ─▶ [pre_classify] ─▶ Classify ─▶ [post
 
 A rule whose `code` equals a built-in code (for example `REPO_LOCKFILE_ONLY_CHANGE`) overrides that code's glossary entry: the built-in's title and description are replaced by the rule's `title`, `description`, and `recommendation`, and the entry's `source` becomes `rule:<name>`.
 
-See [Configuration & CLI Reference](references.md#29-top-level-rules) for validation details.
+See [Configuration & CLI Reference](../reference/index.md#29-top-level-rules) for validation details.
 
 ### What a Rule Sees
 
@@ -301,9 +301,29 @@ Rules see the same envelope as hooks (`context`, `meta`, `stage: "detect"`) with
 * **`data.digest`:** The classified digest **before** collapsing and `--filter`, so every resource or file is visible. It uses the `--format json` schema, but `has_changes` covers every classified change (the final output recomputes it after `--filter`) and `data.digest.anomalies` holds only findings recorded before the `detect` stage. Read built-in and earlier-rule findings from `data.anomalies`.
 * **`data.anomalies`:** Anomalies raised so far by built-in detectors and earlier rules. Always a list (possibly empty), so you can correlate findings: `any(data.anomalies, {.code == "K8S_PRIVILEGED_CONTAINER"})`.
 
-Per-adapter `changes` and `stats` fields are listed in the [Hook & Data Schema Reference](hook-data-reference.md).
+Per-adapter `changes` and `stats` fields are listed in the [Hook & Data Schema Reference](../reference/hook-data-reference.md).
 
 > **Null fields in `expr`:** Reading a field off a `null` parent is an evaluation error. Guard optional parents with `?.` or `??`, for example `(.key_attributes ?? {}).replicas` or `data.digest.changes?.updated ?? []`.
+
+### Discovering Fields (`schema` and `inspect`)
+
+Two commands let you explore the exact data a rule sees without guessing field names:
+
+* **`anydiff schema <tf|k8s|repo> [PATH] [--recursive]`** works like `kubectl explain`. It prints every field name, its type (`string`, `number`, `boolean`, `object`, `any`, `[]T`, `map[string]T`), and whether it may be missing (`omitempty`). No input file is needed. Lists step into their elements automatically (`updates.diff` = `updates[].diff`), and any map key steps into the value schema (`diff.*.value_changed`).
+* **`anydiff inspect <tf|k8s|repo> -i <input> [PATH]`** runs the pipeline through the `detect` stage, stops before finalize/render/`pre_render`/`post_render`, and prints the exact `HookRequest` JSON a rule receives. Pass `-c .anydiff.yaml` to include your own rules' findings in `data.anomalies`. Concrete list indexes are supported (e.g., `data.digest.changes.updates[0].diff`).
+
+```bash
+# Browse the Terraform rule schema
+anydiff schema tf data.digest.changes.updates
+anydiff schema repo data.digest.changes --recursive
+
+# Inspect the live detect payload for a real plan
+anydiff inspect tf -i plan.json
+anydiff inspect tf -i plan.json data.digest.changes.updates[0].diff
+anydiff inspect k8s -b old.yaml -i new.yaml -c .anydiff.yaml data.anomalies
+```
+
+`inspect` accepts the flags that affect what rules see (`-i/--input`, `-b/--base`, `-c/--config`, `--enable-hooks`, `--fail-fast`, `--hook`, `--verbose-diffs`, `--max-diff-bytes`). Post-detect flags (`--format`, `--filter`, `--collapse-threshold`, `--max-output-bytes`, `--fail-on`) are omitted.
 
 ### `expr` vs. `exec` Rules
 
@@ -447,7 +467,7 @@ anomalies:
     - REPO_UNPINNED_DEPENDENCY
 ```
 
-From Go, set `cfg.DisableBuiltinDetectors = true` (see the [Go SDK Guide](sdk.md#5-configuration)).
+From Go, set `cfg.DisableBuiltinDetectors = true` (see the [Go SDK Guide](../developers/sdk.md#5-configuration)).
 
 How policy applies:
 
@@ -457,7 +477,7 @@ How policy applies:
 
 ### Rules from Go (SDK)
 
-Rules come in three kinds that share one contract: `type: expr` and `type: exec` (declared under `rules:` in YAML or as `config.RuleConfig` in Go), and Go detectors registered with `anydiff.WithDetector`. All of them run in the `detect` stage, raise findings in your own terms, appear in the glossary as `rule:<name>`, and follow `anomalies.disabled`, `severity_overrides`, collapse protection, and `--filter`. See the [Go SDK Guide](sdk.md#6-rules) for examples and the Go detector contract. Config rules (`expr` and `exec`) follow the warn-or-stop behaviour in [Rule Problems and Fail-Fast](#rule-problems-and-fail-fast) from Go too, through `anydiff.WithFailFast` and `Result.RuleProblems` ([details](sdk.md#63-config-rule-problems)); Go detectors still abort the run on an error.
+Rules come in three kinds that share one contract: `type: expr` and `type: exec` (declared under `rules:` in YAML or as `config.RuleConfig` in Go), and Go detectors registered with `anydiff.WithDetector`. All of them run in the `detect` stage, raise findings in your own terms, appear in the glossary as `rule:<name>`, and follow `anomalies.disabled`, `severity_overrides`, collapse protection, and `--filter`. See the [Go SDK Guide](../developers/sdk.md#6-rules) for examples and the Go detector contract. Config rules (`expr` and `exec`) follow the warn-or-stop behaviour in [Rule Problems and Fail-Fast](#rule-problems-and-fail-fast) from Go too, through `anydiff.WithFailFast` and `Result.RuleProblems` ([details](../developers/sdk.md#63-config-rule-problems)); Go detectors still abort the run on an error.
 
 ### Self-Describing Anomaly Glossary
 
@@ -524,7 +544,7 @@ Drops are never silent. Every hook that removes something, of any type and wheth
 
 For a single run, `--filter` narrows the output to one prefix; to silence a finding, use `anomalies.disabled`.
 
-For the exact JSON schemas of every stage's `data` payload and `HookResponse.data` patch rules, see the [Hook & Data Schema Reference](hook-data-reference.md).
+For the exact JSON schemas of every stage's `data` payload and `HookResponse.data` patch rules, see the [Hook & Data Schema Reference](../reference/hook-data-reference.md).
 
 ### Do I Need a Hook?
 

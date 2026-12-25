@@ -45,3 +45,6 @@ Thumbs.db
 *.swp
 *.swo
 *~
+
+# MkDocs build output
+website/site/
