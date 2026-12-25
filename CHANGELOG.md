@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0](https://github.com/ardikabs/anydiff/compare/v0.3.0...v0.4.0) (2026-12-25)
+
+
+### Features
+
+* add schema/inspect commands and MkDocs website ([#13](https://github.com/ardikabs/anydiff/issues/13)) ([9d71f42](https://github.com/ardikabs/anydiff/commit/9d71f421cc5af52ef5ee26227e72e94d64430df0))
+* support sarif output format ([#9](https://github.com/ardikabs/anydiff/issues/9)) ([86b3f53](https://github.com/ardikabs/anydiff/commit/86b3f53cfd65734cfb472a37dbcba906005c8914))
+
 ## [0.3.0](https://github.com/ardikabs/anydiff/compare/v0.2.0...v0.3.0) (2026-12-01)
 
 
